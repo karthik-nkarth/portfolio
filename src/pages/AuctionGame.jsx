@@ -1,56 +1,65 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.16';
+const APP_VERSION = 'v1.18';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 function PlayerRoleIcons({ player }) {
   if (!player) return null;
   const isBatCapable = player.role === 'Batsman' || player.role === 'Wicketkeeper' || player.role === 'All-Rounder';
   const isLHB = player.battingStyle === 'LHB';
-  const batLabel = isLHB ? 'Left-Handed Batsman' : 'Right-Handed Batsman';
+  const batCode = isLHB ? 'LHB' : 'RHB';
   const isPace = player.bowlingType === 'Pace';
   const isSpin = player.bowlingType === 'Spin';
+  const isLeftArm = /left-arm|slow left/i.test(player.bowlingStyle || '');
+  const armPrefix = isLeftArm ? 'LH' : 'RH';
+  const isOffOrOrtho = /offbreak|orthodox/i.test(player.bowlingStyle || '') && !/legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
+  const spinCode = `${armPrefix}.${isOffOrOrtho ? 'OS' : 'LS'}`;
+  const paceCode = `${armPrefix}.PACE`;
   const isWK = player.role === 'Wicketkeeper';
 
   return (
     <span className="ag-role-icons">
       {player.isOverseas && (
-        <span className="ag-role-sym" data-tip={`Overseas (${player.country})`} title={`Overseas (${player.country})`} aria-label={`Overseas (${player.country})`}>
+        <span className="ag-role-sym" data-tip="OS" title="OS" aria-label="OS">
           ✈️
         </span>
       )}
       {isBatCapable && (
-        <span className="ag-role-sym" data-tip={batLabel} title={batLabel} aria-label={batLabel}>
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style={{ transform: isLHB ? 'scaleX(-1)' : 'none' }}>
-            <path d="M5 19l4-4" stroke="#94a3b8" strokeWidth="2.3" strokeLinecap="round" />
-            <path d="M8.2 15.8l7.6-7.6c.7-.7 1.9-.7 2.6 0l.8.8c.7.7.7 1.9 0 2.6l-7.6 7.6-3.4-3.4z" fill="#fbbf24" stroke="#f59e0b" strokeWidth="1" />
+        <span className="ag-role-sym" data-tip={batCode} title={batCode} aria-label={batCode}>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{ transform: isLHB ? 'scaleX(-1)' : 'none' }}>
+            {/* Realistic cricket bat handle + willow blade angled cleanly right (RHB) or flipped left (LHB) */}
+            <path d="M4.2 19.8l3.6-3.6" stroke="#38bdf8" strokeWidth="2.5" strokeLinecap="round" />
+            <path d="M5.4 18.6l1.3-1.3" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M8.5 14.2L17.4 5.3c.7-.7 1.8-.7 2.5 0l.8.8c.7.7.7 1.8 0 2.5l-8.9 8.9c-.6.6-1.4.8-2.2.4l-1.5-.8c-.5-.4-.6-1.2-.2-1.8l.6-1.1z" fill="#fde68a" stroke="#d97706" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M10.4 15.8l8-8" stroke="#b45309" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
           </svg>
         </span>
       )}
       {isWK && (
-        <span className="ag-role-sym ag-sym-wk" data-tip="Wicketkeeper" title="Wicketkeeper" aria-label="Wicketkeeper">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <path d="M7 11V7a1.5 1.5 0 0 1 3 0v3M10 10V5.5a1.5 1.5 0 0 1 3 0V10M13 10V6.5a1.5 1.5 0 0 1 3 0v4.5M16 12.5V9a1.5 1.5 0 0 1 3 0v4.5c0 4.2-2.8 7-6.5 7S6 17.7 6 13.5V11a1.5 1.5 0 0 1 3 0" fill="#10b981" fillOpacity="0.25" stroke="#34d399" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <span className="ag-role-sym ag-sym-wk" data-tip="WK" title="WK" aria-label="WK">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <path d="M7 11V7a1.5 1.5 0 0 1 3 0v3M10 10V5.5a1.5 1.5 0 0 1 3 0V10M13 10V6.5a1.5 1.5 0 0 1 3 0v4.5M16 12.5V9a1.5 1.5 0 0 1 3 0v4.5c0 4.2-2.8 7-6.5 7S6 17.7 6 13.5V11a1.5 1.5 0 0 1 3 0" fill="#10b981" fillOpacity="0.28" stroke="#34d399" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </span>
       )}
       {isPace && (
-        <span className="ag-role-sym" data-tip={`Pace Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} title={`Pace Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} aria-label="Pace Bowler">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <path d="M2 8h4M1 12h4M3 16h4" stroke="#f87171" strokeWidth="1.7" strokeLinecap="round" />
-            <circle cx="15" cy="12" r="6.2" fill="#ef4444" stroke="#fca5a5" strokeWidth="1.2" />
-            <path d="M12.2 7.2c1.6 3 1.6 6.6 0 9.6" fill="none" stroke="#fef2f2" strokeWidth="1.2" strokeDasharray="1.8 1.4" />
+        <span className="ag-role-sym" data-tip={paceCode} title={paceCode} aria-label={paceCode}>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M2 8.2h4.2M1.2 12h4.6M2.4 15.8h4" stroke="#cbd5e1" strokeWidth="1.7" strokeLinecap="round" />
+            <circle cx="15.2" cy="12" r="6.4" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.1" />
+            <path d="M12.7 7.1c1.6 3.1 1.6 6.7 0 9.8" fill="none" stroke="#334155" strokeWidth="1.3" strokeDasharray="1.8 1.3" />
           </svg>
         </span>
       )}
       {isSpin && (
-        <span className="ag-role-sym" data-tip={`Spin Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} title={`Spin Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} aria-label="Spin Bowler">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <circle cx="12" cy="12" r="5.2" fill="#38bdf8" stroke="#bae6fd" strokeWidth="1.2" />
-            <path d="M5 7.5C7 4.2 12 3.2 16 4.8" fill="none" stroke="#7dd3fc" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M16.2 2.9l1.2 2.4-2.6.5" fill="none" stroke="#7dd3fc" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M19 16.5C17 19.8 12 20.8 8 19.2" fill="none" stroke="#7dd3fc" strokeWidth="1.5" strokeLinecap="round" />
+        <span className="ag-role-sym" data-tip={spinCode} title={spinCode} aria-label={spinCode}>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <circle cx="12" cy="12" r="5.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.1" />
+            <path d="M10.1 7.6c1.3 2.8 1.3 6 0 8.8" fill="none" stroke="#334155" strokeWidth="1.2" strokeDasharray="1.6 1.2" />
+            <path d="M4.6 7.3C6.8 3.8 12.1 2.7 16.3 4.5" fill="none" stroke="#38bdf8" strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M16.5 2.5l1.3 2.6-2.8.5" fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M19.4 16.7C17.2 20.2 11.9 21.3 7.7 19.5" fill="none" stroke="#38bdf8" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
         </span>
       )}
@@ -958,7 +967,7 @@ function AuctionGameInner() {
             <div className="ag-rule-chip"><strong>₹50,000</strong><span>INR Purse</span></div>
             <div className="ag-rule-chip"><strong>12 Players</strong><span>11 XI + 1 Impact</span></div>
             <div className="ag-rule-chip"><strong>Max 4</strong><span>Overseas Rule</span></div>
-            <div className="ag-rule-chip"><strong>30s / 10s</strong><span>Idle / Bid Clock</span></div>
+            <div className="ag-rule-chip"><strong>25s / 10s</strong><span>Idle / Bid Clock</span></div>
             <div className="ag-rule-chip"><strong>2 Rounds</strong><span>Unsold Comeback</span></div>
             <div className="ag-rule-chip"><strong>11 Metrics</strong><span>Skill + L/R Balance</span></div>
           </section>
@@ -988,11 +997,11 @@ function AuctionGameInner() {
     ? Math.max(0, activeBidDeadline - nowServerMs)
     : state.idleEndsAt
     ? Math.max(0, activeIdleDeadline - nowServerMs)
-    : 30000;
+    : 25000;
   const timerPct = isBidClock
     ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
-    : Math.max(0, Math.min(100, (msLeft / 30000) * 100));
-  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 8000;
+    : Math.max(0, Math.min(100, (msLeft / 25000) * 100));
+  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 7000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 
@@ -1419,14 +1428,6 @@ function AuctionGameInner() {
                         SKIP ❌
                       </button>
                       <div className="ag-bid-meta-pills">
-                        <button
-                          type="button"
-                          className={`ag-mini-sync-btn ${isManualSyncing ? 'is-spinning' : ''}`}
-                          onClick={handleSoftSync}
-                          title="Soft Refresh — Show latest active player & bid immediately"
-                        >
-                          ↻ Sync
-                        </button>
                         <span>Bids: <strong style={{ color: '#fbbf24' }}>{bidCount}</strong></span>
                         {me && <span style={{ fontFamily: 'ui-monospace, monospace' }}>Max: <strong>{formatINR(me.maxBidAllowed)}</strong></span>}
                       </div>
@@ -1438,9 +1439,10 @@ function AuctionGameInner() {
               </div>
 
               {p.scoutSpotlight && (
-                <aside key={`spot-${p.id}`} className="ag-card ag-spotlight-card">
+                <aside key={`spot-${p.id}`} className="ag-card ag-spotlight-card ag-playing-card">
+                  <div className="ag-card-corner-pip top">★ IPL</div>
                   <div className="ag-spot-head">
-                    <span className="ag-spot-kicker">✦ SCOUTING REPORT</span>
+                    <span className="ag-spot-kicker">✦ PLAYER TRIVIA</span>
                     <span className="ag-pill ag-pill-era">{p.scoutSpotlight.eraBadge}</span>
                   </div>
 
@@ -1449,17 +1451,15 @@ function AuctionGameInner() {
                     <div className="ag-spot-record-val">🏆 {p.scoutSpotlight.headlineRecord}</div>
                   </div>
 
-                  <div className="ag-spot-section">
-                    <div className="ag-spot-label">POSITION &amp; PHASE FIT</div>
-                    <div className="ag-spot-badges">
-                      {p.roleTag && <span className="ag-pill ag-pill-pos">{p.roleTag}</span>}
-                      {p.specialtyTag && <span className="ag-pill ag-pill-spec">{p.specialtyTag}</span>}
+                  {p.scoutSpotlight.interestingFact && (
+                    <div className="ag-spot-fact">
+                      <div className="ag-spot-label">💡 DID YOU KNOW?</div>
+                      <p className="ag-spot-fact-text">{p.scoutSpotlight.interestingFact}</p>
                     </div>
-                    <p className="ag-spot-text">{p.scoutSpotlight.phaseFit}</p>
-                  </div>
+                  )}
 
                   <div className="ag-spot-section">
-                    <div className="ag-spot-label">TACTICAL ANGLES &amp; VARIATION</div>
+                    <div className="ag-spot-label">PLAYER PROFILE TAGS</div>
                     <div className="ag-spot-vars">
                       {(p.scoutSpotlight.variationTags || []).map((tag) => (
                         <span key={tag} className="ag-spot-var-chip">{tag}</span>
@@ -1467,17 +1467,11 @@ function AuctionGameInner() {
                     </div>
                   </div>
 
-                  {p.scoutSpotlight.interestingFact && (
-                    <div className="ag-spot-fact">
-                      <div className="ag-spot-label">💡 IPL FACT &amp; TRIVIA</div>
-                      <p className="ag-spot-fact-text">{p.scoutSpotlight.interestingFact}</p>
-                    </div>
-                  )}
-
                   <div className="ag-spot-footer">
                     <div className="ag-spot-label">CAREER MILESTONE</div>
                     <div className="ag-spot-career">{p.scoutSpotlight.careerLine}</div>
                   </div>
+                  <div className="ag-card-corner-pip bottom">IPL ★</div>
                 </aside>
               )}
             </main>
@@ -1910,6 +1904,8 @@ function AuctionGameInner() {
                   <span className={`ag-pill ${inspectedPlayer.isOverseas ? 'ag-pill-os' : 'ag-pill-ind'}`}>
                     {inspectedPlayer.isOverseas ? `✈️ OS (${inspectedPlayer.country})` : 'INDIAN'}
                   </span>
+                  {inspectedPlayer.roleTag && <span className="ag-pill ag-pill-pos">{inspectedPlayer.roleTag}</span>}
+                  {inspectedPlayer.specialtyTag && <span className="ag-pill ag-pill-spec">{inspectedPlayer.specialtyTag}</span>}
                 </div>
                 <button type="button" className="ag-icon-btn" onClick={() => setInspectedPlayer(null)}>✕</button>
               </div>

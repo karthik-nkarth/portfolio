@@ -283,26 +283,51 @@
   100% { opacity: 1; transform: translateX(0) scale(1); }
 }
 
-.ag-spotlight-card {
-  padding: 16px;
-  border: 1px solid rgba(56, 189, 248, 0.32);
-  background: linear-gradient(160deg, rgba(15, 23, 42, 0.94) 0%, rgba(11, 17, 32, 0.96) 65%, rgba(30, 27, 75, 0.72) 100%);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
+.ag-spotlight-card.ag-playing-card {
+  position: relative;
+  padding: 20px 16px 22px;
+  border-radius: 18px;
+  border: 2px solid rgba(251, 191, 36, 0.55);
+  background:
+    radial-gradient(circle at 85% 12%, rgba(251, 191, 36, 0.16), transparent 44%),
+    radial-gradient(circle at 12% 88%, rgba(236, 72, 153, 0.14), transparent 45%),
+    linear-gradient(155deg, #1b1438 0%, #0f172a 54%, #1e1328 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(253, 230, 138, 0.22),
+    0 20px 50px rgba(0, 0, 0, 0.58);
   display: flex;
   flex-direction: column;
   gap: 12px;
   animation: agSpotlightEnter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.ag-spotlight-card.ag-playing-card::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 13px;
+  border: 1px dashed rgba(251, 191, 36, 0.28);
+  pointer-events: none;
+}
+.ag-card-corner-pip {
+  position: absolute;
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: rgba(251, 191, 36, 0.6);
+  pointer-events: none;
+}
+.ag-card-corner-pip.top { top: 8px; right: 12px; }
+.ag-card-corner-pip.bottom { bottom: 6px; left: 12px; }
 .ag-spot-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
 .ag-spot-kicker {
-  font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; color: #38bdf8;
+  font-size: 0.72rem; font-weight: 900; letter-spacing: 0.09em; color: #fde68a;
 }
 .ag-spot-record {
   padding: 10px 12px; border-radius: 12px;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(56, 189, 248, 0.08));
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(236, 72, 153, 0.1));
+  border: 1px solid rgba(251, 191, 36, 0.42);
 }
 .ag-spot-record-label, .ag-spot-label {
   font-size: 0.62rem; font-weight: 800; letter-spacing: 0.07em; color: #94a3b8; margin-bottom: 4px;
@@ -372,9 +397,9 @@
 }
 .ag-role-sym {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 19px; height: 19px; border-radius: 6px;
-  background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.25);
-  font-size: 0.7rem; cursor: help;
+  width: 24px; height: 24px; border-radius: 7px;
+  background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(148, 163, 184, 0.32);
+  font-size: 0.85rem; cursor: help;
 }
 .ag-role-sym[data-tip]:hover::after {
   content: attr(data-tip);
