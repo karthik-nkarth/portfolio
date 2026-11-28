@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.18';
+const APP_VERSION = 'v1.19';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 function PlayerRoleIcons({ player }) {
@@ -967,7 +967,7 @@ function AuctionGameInner() {
             <div className="ag-rule-chip"><strong>₹50,000</strong><span>INR Purse</span></div>
             <div className="ag-rule-chip"><strong>12 Players</strong><span>11 XI + 1 Impact</span></div>
             <div className="ag-rule-chip"><strong>Max 4</strong><span>Overseas Rule</span></div>
-            <div className="ag-rule-chip"><strong>25s / 10s</strong><span>Idle / Bid Clock</span></div>
+            <div className="ag-rule-chip"><strong>20s / 10s</strong><span>Idle / Bid Clock</span></div>
             <div className="ag-rule-chip"><strong>2 Rounds</strong><span>Unsold Comeback</span></div>
             <div className="ag-rule-chip"><strong>11 Metrics</strong><span>Skill + L/R Balance</span></div>
           </section>
@@ -997,11 +997,11 @@ function AuctionGameInner() {
     ? Math.max(0, activeBidDeadline - nowServerMs)
     : state.idleEndsAt
     ? Math.max(0, activeIdleDeadline - nowServerMs)
-    : 25000;
+    : 20000;
   const timerPct = isBidClock
     ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
-    : Math.max(0, Math.min(100, (msLeft / 25000) * 100));
-  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 7000;
+    : Math.max(0, Math.min(100, (msLeft / 20000) * 100));
+  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 6000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 

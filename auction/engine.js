@@ -7,7 +7,7 @@ const STARTING_PURSE = 50000;
 const MAX_SQUAD_SIZE = 12;
 const MAX_OVERSEAS = 4;
 const MIN_RESERVE_PER_SLOT = 300;
-const IDLE_TIMER_MS = 25000;
+const IDLE_TIMER_MS = 20000;
 const BID_TIMER_MS = 10000;
 const BID_GRACE_MS = 800;
 const LOT_RESULT_PAUSE_MS = 3300;
@@ -202,7 +202,7 @@ function advanceTimeIfNeeded(room) {
     if (room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) {
       if (resolveCurrentLot(room, '10-second countdown completed')) changed = true;
     } else if (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, '25-second display limit expired (no bids)')) changed = true;
+      if (resolveCurrentLot(room, '20-second display limit expired (no bids)')) changed = true;
     }
   }
   if (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) {
