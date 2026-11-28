@@ -1,8 +1,62 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.13';
+const APP_VERSION = 'v1.15';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+
+function PlayerRoleIcons({ player }) {
+  if (!player) return null;
+  const isBatCapable = player.role === 'Batsman' || player.role === 'Wicketkeeper' || player.role === 'All-Rounder';
+  const isLHB = player.battingStyle === 'LHB';
+  const batLabel = isLHB ? 'Left-Handed Batsman' : 'Right-Handed Batsman';
+  const isPace = player.bowlingType === 'Pace';
+  const isSpin = player.bowlingType === 'Spin';
+  const isWK = player.role === 'Wicketkeeper';
+
+  return (
+    <span className="ag-role-icons">
+      {player.isOverseas && (
+        <span className="ag-role-sym" data-tip={`Overseas (${player.country})`} title={`Overseas (${player.country})`} aria-label={`Overseas (${player.country})`}>
+          ✈️
+        </span>
+      )}
+      {isBatCapable && (
+        <span className="ag-role-sym" data-tip={batLabel} title={batLabel} aria-label={batLabel}>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style={{ transform: isLHB ? 'scaleX(-1)' : 'none' }}>
+            <path d="M5 19l4-4" stroke="#94a3b8" strokeWidth="2.3" strokeLinecap="round" />
+            <path d="M8.2 15.8l7.6-7.6c.7-.7 1.9-.7 2.6 0l.8.8c.7.7.7 1.9 0 2.6l-7.6 7.6-3.4-3.4z" fill="#fbbf24" stroke="#f59e0b" strokeWidth="1" />
+          </svg>
+        </span>
+      )}
+      {isWK && (
+        <span className="ag-role-sym ag-sym-wk" data-tip="Wicketkeeper" title="Wicketkeeper" aria-label="Wicketkeeper">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M7 11V7a1.5 1.5 0 0 1 3 0v3M10 10V5.5a1.5 1.5 0 0 1 3 0V10M13 10V6.5a1.5 1.5 0 0 1 3 0v4.5M16 12.5V9a1.5 1.5 0 0 1 3 0v4.5c0 4.2-2.8 7-6.5 7S6 17.7 6 13.5V11a1.5 1.5 0 0 1 3 0" fill="#10b981" fillOpacity="0.25" stroke="#34d399" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      )}
+      {isPace && (
+        <span className="ag-role-sym" data-tip={`Pace Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} title={`Pace Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} aria-label="Pace Bowler">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M2 8h4M1 12h4M3 16h4" stroke="#f87171" strokeWidth="1.7" strokeLinecap="round" />
+            <circle cx="15" cy="12" r="6.2" fill="#ef4444" stroke="#fca5a5" strokeWidth="1.2" />
+            <path d="M12.2 7.2c1.6 3 1.6 6.6 0 9.6" fill="none" stroke="#fef2f2" strokeWidth="1.2" strokeDasharray="1.8 1.4" />
+          </svg>
+        </span>
+      )}
+      {isSpin && (
+        <span className="ag-role-sym" data-tip={`Spin Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} title={`Spin Bowler${player.bowlingStyle ? ` (${player.bowlingStyle})` : ''}`} aria-label="Spin Bowler">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <circle cx="12" cy="12" r="5.2" fill="#38bdf8" stroke="#bae6fd" strokeWidth="1.2" />
+            <path d="M5 7.5C7 4.2 12 3.2 16 4.8" fill="none" stroke="#7dd3fc" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M16.2 2.9l1.2 2.4-2.6.5" fill="none" stroke="#7dd3fc" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M19 16.5C17 19.8 12 20.8 8 19.2" fill="none" stroke="#7dd3fc" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </span>
+      )}
+    </span>
+  );
+}
 
 function formatClock(ms) {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
@@ -140,6 +194,7 @@ function AuctionGameInner() {
   const [verdictCopied, setVerdictCopied] = useState(false);
   const [expandedVerdictTeams, setExpandedVerdictTeams] = useState({});
   const [isSyncingBid, setIsSyncingBid] = useState(false);
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [nowServerMs, setNowServerMs] = useState(() => Date.now());
   const [liveStatsMap, setLiveStatsMap] = useState({});
   const [rolesDraft, setRolesDraft] = useState({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
@@ -345,7 +400,12 @@ function AuctionGameInner() {
 
   function applyNewState(next, nextTeamId = null, force = false) {
     if (!next) return;
-    if (!force && next.version && next.version <= versionRef.current) return;
+    const prevPlayerId = state?.currentPlayer?.id || null;
+    const nextPlayerId = next.currentPlayer?.id || null;
+    const playerSwitched = Boolean(nextPlayerId && nextPlayerId !== prevPlayerId);
+    const phaseSwitched = Boolean(next.phase && next.phase !== state?.phase);
+    const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== state?.lotNumber);
+    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && next.version && next.version <= versionRef.current) return;
     const prevVersion = versionRef.current;
     versionRef.current = next.version || 0;
 
@@ -453,6 +513,40 @@ function AuctionGameInner() {
     };
   }, [state?.phase, state?.expiresAt, roomId]);
 
+  async function handleSoftSync() {
+    if (!roomId || !teamId || isManualSyncing) return;
+    setIsManualSyncing(true);
+    const t0 = Date.now();
+    try {
+      const controller = new AbortController();
+      const abortT = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(
+        `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=0&fresh=1&_t=${Date.now()}`,
+        { cache: 'no-store', signal: controller.signal }
+      );
+      clearTimeout(abortT);
+      const data = await res.json().catch(() => ({}));
+      const t1 = Date.now();
+      if (res.status === 404 && data?.expired) {
+        clearSavedGame();
+        setState(null);
+        setRoomId(null);
+        setTeamId(null);
+        setLandingErr(data.error || 'Auction room expired.');
+        return;
+      }
+      if (res.ok && data?.ok && data.state) {
+        initialSyncDoneRef.current = true;
+        setReconnecting(false);
+        if (data.state.serverNow) syncClock(data.state.serverNow, t0, t1);
+        applyNewState(data.state, null, true);
+      }
+    } catch {
+    } finally {
+      setIsManualSyncing(false);
+    }
+  }
+
   useEffect(() => {
     if (!roomId || !teamId || state?.phase === 'ANALYZED') return;
     let alive = true;
@@ -462,24 +556,37 @@ function AuctionGameInner() {
     async function scheduleNext(customMs = null) {
       if (!alive) return;
       if (document.hidden) {
-        timerId = setTimeout(() => scheduleNext(), 2500);
+        timerId = setTimeout(() => scheduleNext(), 2000);
         return;
       }
       const inFastPhase = state?.phase === 'AUCTION' || state?.phase === 'LOT_RESULT';
-      const baseMs = inFastPhase ? 650 : 2200;
+      const baseMs = inFastPhase ? 550 : 2000;
       const waitMs = customMs ?? baseMs;
       timerId = setTimeout(runPoll, waitMs);
     }
 
     async function runPoll() {
       if (!alive) return;
-      if (mutatingRef.current) return scheduleNext(350);
+      if (mutatingRef.current) return scheduleNext(280);
       const t0 = Date.now();
       const queryV = initialSyncDoneRef.current ? versionRef.current : 0;
+      // Force fresh read if timer hit 0 so nobody lingers waiting for lot advance
+      const deadlineNow = state?.phase === 'AUCTION'
+        ? (state.timerEndsAt ? (deadlinesRef.current.bidDeadline || state.timerEndsAt) : (deadlinesRef.current.idleDeadline || state.idleEndsAt))
+        : state?.phase === 'LOT_RESULT'
+        ? state.lotResultEndsAt
+        : null;
+      const overdue = Boolean(deadlineNow && t0 >= deadlineNow + 300);
+      const freshParam = queryV === 0 || overdue ? '&fresh=1' : '';
+
+      const controller = new AbortController();
+      const abortT = setTimeout(() => controller.abort(), 4500);
       try {
         const res = await fetch(
-          `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}`
+          `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}${freshParam}`,
+          { cache: 'no-store', signal: controller.signal }
         );
+        clearTimeout(abortT);
         const data = await res.json().catch(() => ({}));
         const t1 = Date.now();
         if (res.status === 404) {
@@ -495,26 +602,27 @@ function AuctionGameInner() {
           }
           failCount += 1;
           if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(4000);
+          return scheduleNext(3500);
         }
         if (!alive || mutatingRef.current) return scheduleNext();
         if (!res.ok || !data.ok) {
           failCount += 1;
           if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(Math.min(6000, 1500 * failCount));
+          return scheduleNext(Math.min(5000, 1200 * failCount));
         }
         failCount = 0;
         initialSyncDoneRef.current = true;
         setReconnecting(false);
         if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
         if (!data.unchanged && data.state) {
-          applyNewState(data.state, null, queryV === 0);
+          applyNewState(data.state, null, queryV === 0 || overdue);
         }
         scheduleNext();
       } catch {
+        clearTimeout(abortT);
         failCount += 1;
         if (alive && failCount >= 2) setReconnecting(true);
-        scheduleNext(Math.min(6000, 1500 * failCount));
+        scheduleNext(Math.min(5000, 1200 * failCount));
       }
     }
 
@@ -850,7 +958,7 @@ function AuctionGameInner() {
             <div className="ag-rule-chip"><strong>₹50,000</strong><span>INR Purse</span></div>
             <div className="ag-rule-chip"><strong>12 Players</strong><span>11 XI + 1 Impact</span></div>
             <div className="ag-rule-chip"><strong>Max 4</strong><span>Overseas Rule</span></div>
-            <div className="ag-rule-chip"><strong>1m / 10s</strong><span>Idle / Bid Clock</span></div>
+            <div className="ag-rule-chip"><strong>30s / 10s</strong><span>Idle / Bid Clock</span></div>
             <div className="ag-rule-chip"><strong>2 Rounds</strong><span>Unsold Comeback</span></div>
             <div className="ag-rule-chip"><strong>11 Metrics</strong><span>Skill + L/R Balance</span></div>
           </section>
@@ -880,11 +988,11 @@ function AuctionGameInner() {
     ? Math.max(0, activeBidDeadline - nowServerMs)
     : state.idleEndsAt
     ? Math.max(0, activeIdleDeadline - nowServerMs)
-    : 60000;
+    : 30000;
   const timerPct = isBidClock
     ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
-    : Math.max(0, Math.min(100, (msLeft / 60000) * 100));
-  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 15000;
+    : Math.max(0, Math.min(100, (msLeft / 30000) * 100));
+  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 8000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 
@@ -945,6 +1053,14 @@ function AuctionGameInner() {
                 {pingMs}ms
               </span>
             )}
+            <button
+              type="button"
+              className={`ag-icon-btn ${isManualSyncing ? 'is-spinning' : ''}`}
+              onClick={handleSoftSync}
+              title="Soft Sync — Fetch latest live card immediately"
+            >
+              ↻
+            </button>
             <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
               {soundOn ? '🔊' : '🔇'}
             </button>
@@ -999,6 +1115,14 @@ function AuctionGameInner() {
               {pingMs}ms
             </span>
           )}
+          <button
+            type="button"
+            className={`ag-sync-pill ${isManualSyncing ? 'is-spinning' : ''}`}
+            onClick={handleSoftSync}
+            title="Soft Sync — Snap straight to latest live auction card"
+          >
+            <span className="ag-sync-icon">↻</span> Live Sync
+          </button>
           <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
             {soundOn ? '🔊' : '🔇'}
           </button>
@@ -1150,8 +1274,9 @@ function AuctionGameInner() {
                   ) : (
                     inspected.squad.map((sp) => (
                       <div key={sp.id} className="ag-squad-row">
-                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {sp.isOverseas ? '✈️ ' : ''}{sp.name} <span className="ag-muted-xs">({sp.role})</span>
+                        <span className="ag-squad-name-wrap">
+                          <PlayerRoleIcons player={sp} />
+                          <span className="ag-squad-name-txt">{sp.name}</span>
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                           <strong style={{ color: '#fbbf24', fontFamily: 'ui-monospace, monospace' }}>{formatINR(sp.boughtPrice)}</strong>
@@ -1190,7 +1315,11 @@ function AuctionGameInner() {
                         {p.isOverseas ? `✈️ OVERSEAS (${p.country})` : 'INDIAN'}
                       </span>
                     </div>
-                    <span className="ag-pill ag-pill-role">{p.role}</span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {p.roleTag && <span className="ag-pill ag-pill-pos">{p.roleTag}</span>}
+                      {p.specialtyTag && <span className="ag-pill ag-pill-spec">{p.specialtyTag}</span>}
+                      <span className="ag-pill ag-pill-role">{p.role}</span>
+                    </div>
                   </div>
 
                   <div className="ag-centerpiece">
@@ -1202,6 +1331,11 @@ function AuctionGameInner() {
                       <div className="ag-muted ag-player-sub">
                         {p.country} • {p.battingStyle}{p.bowlingStyle && p.bowlingStyle !== 'None' ? ` • ${p.bowlingStyle}` : ''}
                       </div>
+                      {p.scoutSpotlight && (
+                        <div className="ag-mob-spotlight">
+                          <span>🏆 {p.scoutSpotlight.headlineRecord}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1285,6 +1419,14 @@ function AuctionGameInner() {
                         SKIP ❌
                       </button>
                       <div className="ag-bid-meta-pills">
+                        <button
+                          type="button"
+                          className={`ag-mini-sync-btn ${isManualSyncing ? 'is-spinning' : ''}`}
+                          onClick={handleSoftSync}
+                          title="Soft Refresh — Show latest active player & bid immediately"
+                        >
+                          ↻ Sync
+                        </button>
                         <span>Bids: <strong style={{ color: '#fbbf24' }}>{bidCount}</strong></span>
                         {me && <span style={{ fontFamily: 'ui-monospace, monospace' }}>Max: <strong>{formatINR(me.maxBidAllowed)}</strong></span>}
                       </div>
@@ -1294,6 +1436,50 @@ function AuctionGameInner() {
                   </div>
                 )}
               </div>
+
+              {p.scoutSpotlight && (
+                <aside key={`spot-${p.id}`} className="ag-card ag-spotlight-card">
+                  <div className="ag-spot-head">
+                    <span className="ag-spot-kicker">✦ SCOUTING REPORT</span>
+                    <span className="ag-pill ag-pill-era">{p.scoutSpotlight.eraBadge}</span>
+                  </div>
+
+                  <div className="ag-spot-record">
+                    <div className="ag-spot-record-label">PEAK RECORD &amp; LEGACY</div>
+                    <div className="ag-spot-record-val">🏆 {p.scoutSpotlight.headlineRecord}</div>
+                  </div>
+
+                  <div className="ag-spot-section">
+                    <div className="ag-spot-label">POSITION &amp; PHASE FIT</div>
+                    <div className="ag-spot-badges">
+                      {p.roleTag && <span className="ag-pill ag-pill-pos">{p.roleTag}</span>}
+                      {p.specialtyTag && <span className="ag-pill ag-pill-spec">{p.specialtyTag}</span>}
+                    </div>
+                    <p className="ag-spot-text">{p.scoutSpotlight.phaseFit}</p>
+                  </div>
+
+                  <div className="ag-spot-section">
+                    <div className="ag-spot-label">TACTICAL ANGLES &amp; VARIATION</div>
+                    <div className="ag-spot-vars">
+                      {(p.scoutSpotlight.variationTags || []).map((tag) => (
+                        <span key={tag} className="ag-spot-var-chip">{tag}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {p.scoutSpotlight.interestingFact && (
+                    <div className="ag-spot-fact">
+                      <div className="ag-spot-label">💡 IPL FACT &amp; TRIVIA</div>
+                      <p className="ag-spot-fact-text">{p.scoutSpotlight.interestingFact}</p>
+                    </div>
+                  )}
+
+                  <div className="ag-spot-footer">
+                    <div className="ag-spot-label">CAREER MILESTONE</div>
+                    <div className="ag-spot-career">{p.scoutSpotlight.careerLine}</div>
+                  </div>
+                </aside>
+              )}
             </main>
         </section>
       )}
@@ -1696,7 +1882,10 @@ function AuctionGameInner() {
             ) : (
               modalTeam.squad.map((sp) => (
                 <div key={sp.id} className="ag-squad-row" style={{ marginBottom: 6 }}>
-                  <span>{sp.isOverseas ? '✈️ ' : ''}{sp.name} <span className="ag-muted-xs">({sp.role})</span></span>
+                  <span className="ag-squad-name-wrap">
+                    <PlayerRoleIcons player={sp} />
+                    <span className="ag-squad-name-txt">{sp.name}</span>
+                  </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <strong style={{ color: '#fbbf24' }}>{formatINR(sp.boughtPrice)}</strong>
                     <button type="button" className="ag-plus-btn" onClick={() => setInspectedPlayer(sp)}>+</button>

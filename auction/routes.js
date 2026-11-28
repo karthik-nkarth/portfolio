@@ -72,8 +72,9 @@ export function createAuctionRouter(getDb) {
 
   router.get('/state', async (req, res) => {
     try {
-      const { roomId, teamId, v } = req.query;
-      const result = await service.getState({ roomId, clientVersion: v });
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      const { roomId, teamId, v, fresh } = req.query;
+      const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1' });
       if (result.error) return res.status(result.status || 404).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded), expired: Boolean(result.expired) });
       if (result.unchanged) return res.json({ ok: true, unchanged: true });
       res.json({ ok: true, state: serializeRoom(result.room, teamId || null) });

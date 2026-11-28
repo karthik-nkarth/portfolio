@@ -1,4 +1,5 @@
 import { ALL_PLAYERS, buildGameAuctionPool, getLotSizeForTeamCount } from './players.js';
+import { getPlayerFunFact } from './facts.js';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 7;
@@ -6,9 +7,9 @@ const STARTING_PURSE = 50000;
 const MAX_SQUAD_SIZE = 12;
 const MAX_OVERSEAS = 4;
 const MIN_RESERVE_PER_SLOT = 300;
-const IDLE_TIMER_MS = 60000;
+const IDLE_TIMER_MS = 30000;
 const BID_TIMER_MS = 10000;
-const BID_GRACE_MS = 2500;
+const BID_GRACE_MS = 800;
 const LOT_RESULT_PAUSE_MS = 3300;
 const IDLE_EXPIRE_ACTIVE_MS = 4 * 60 * 60 * 1000;
 const IDLE_EXPIRE_FINISHED_MS = 30 * 60 * 1000;
@@ -198,7 +199,7 @@ function advanceTimeIfNeeded(room) {
     if (room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) {
       if (resolveCurrentLot(room, '10-second countdown completed')) changed = true;
     } else if (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, '1-minute display limit expired (no bids)')) changed = true;
+      if (resolveCurrentLot(room, '30-second display limit expired (no bids)')) changed = true;
     }
   }
   if (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) {
@@ -296,9 +297,130 @@ function assignBattingSlots(battingContributors) {
   };
 }
 
+const isLeftArmStyle = (p) => /left-arm|slow left/i.test(p?.bowlingStyle || '');
+const isRightArmStyle = (p) => Boolean(p?.bowlingStyle && p.bowlingStyle !== 'None' && !isLeftArmStyle(p));
+
+function isPPPacer(p) {
+  return (p?.ratings?.paceBowling || 0) >= 78 &&
+    ((p?.stats?.economy || 99) <= 8.15 || (/fast/i.test(p?.bowlingStyle || '') && p?.role === 'Bowler'));
+}
+
+function isDeathPacer(p) {
+  return (p?.role === 'Bowler' || (p?.ratings?.paceBowling || 0) >= 88) &&
+    (((p?.ratings?.paceBowling || 0) >= 86 && (p?.stats?.economy || 99) <= 8.55) ||
+      /death|yorker|slower/i.test(`${p?.primeNote || ''} ${p?.era || ''}`) ||
+      ((p?.ratings?.paceBowling || 0) >= 80 && (p?.stats?.wickets || 0) >= 80 && (p?.stats?.economy || 99) <= 8.75));
+}
+
+function buildPlayerScoutingProfile(player) {
+  if (!player) return { roleTag: '', specialtyTag: null, scoutSpotlight: null };
+  const pos = player.battingPosition || 'Middle Order';
+  const isPP = isPPPacer(player);
+  const isDeath = isDeathPacer(player);
+  const isLeftArm = isLeftArmStyle(player);
+  const isWristSpin = /legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
+
+  const paceSpecialty =
+    isPP && isDeath
+      ? 'PP & Death Specialist'
+      : isPP
+      ? 'Powerplay Specialist'
+      : isDeath
+      ? 'Death Overs Specialist'
+      : 'Middle-Overs Pacer';
+
+  const spinSpecialty = isLeftArm
+    ? 'Left-Arm Spin Specialist'
+    : isWristSpin
+    ? 'Wrist / Mystery Spin'
+    : 'Off-Spin Specialist';
+
+  let roleTag = '';
+  let specialtyTag = null;
+  let phaseFit = '';
+
+  if (player.role === 'Batsman' || player.role === 'Wicketkeeper') {
+    roleTag =
+      pos === 'Top Order'
+        ? 'Opening Batsman'
+        : pos === 'Middle Order'
+        ? 'Middle Order Batsman'
+        : 'Lower Order Batsman';
+    phaseFit =
+      pos === 'Top Order'
+        ? 'Natural #1/#2 Opener • Maximum powerplay scoring; drops effectiveness if forced into middle overs.'
+        : pos === 'Middle Order'
+        ? 'Natural #4/#5 Anchor • Controls middle overs & boosts squad positional balance.'
+        : 'Natural #6/#7 Finisher • Built for death-over hitting & lower-order stability.';
+  } else if (player.role === 'Bowler') {
+    roleTag = player.bowlingType === 'Pace' ? paceSpecialty : spinSpecialty;
+    if (player.bowlingType === 'Pace') {
+      phaseFit =
+        isPP && isDeath
+          ? 'Dual-Phase Spearhead • Covers Powerplay breakthroughs & Death overs (4 overs).'
+          : isPP
+          ? 'New-Ball Threat • Attacks in Powerplay overs 1–6; pair with a Death specialist.'
+          : isDeath
+          ? 'Clutch Closer • Locks down overs 16–20 with yorkers & variations.'
+          : 'Enforcer Seam • Chips in middle overs toward your 20-over bowling quota.';
+    } else {
+      phaseFit = isWristSpin
+        ? 'Attacking Middle-Overs Spinner • Wicket-taking leg/mystery spin across 4 overs.'
+        : isLeftArm
+        ? 'Left-Arm Spin Controller • Tight middle-overs economy + left-arm angle bonus.'
+        : 'Finger Spin Tactician • Holds middle overs & adds essential spin balance.';
+    }
+  } else {
+    roleTag =
+      pos === 'Top Order'
+        ? 'Opening All-Rounder'
+        : pos === 'Middle Order'
+        ? 'Middle Order AR'
+        : 'Lower Order AR';
+    specialtyTag = player.bowlingType === 'Pace' ? paceSpecialty : player.bowlingType === 'Spin' ? spinSpecialty : null;
+    phaseFit = `Dual-Skill Utility (${pos} + ${player.bowlingType === 'Pace' ? 'Pace' : 'Spin'}) • Fills batting slot & bowls 4 key overs.`;
+  }
+
+  const rawNote = String(player.primeNote || '').trim();
+  const noteParts = rawNote.split('•').map((s) => s.trim()).filter(Boolean);
+  const eraBadge = noteParts[0] || player.era || 'IPL Prime';
+  const headlineRecord = noteParts.slice(1).join(' • ') || rawNote || 'Proven IPL Match-Winner';
+
+  const variationTags = [player.battingStyle === 'LHB' ? 'Left-Handed Bat (LHB Angle)' : 'Right-Handed Bat'];
+  if (player.role === 'Wicketkeeper') variationTags.push('Frontline Wicketkeeper');
+  if (player.bowlingType === 'Pace') {
+    variationTags.push(isLeftArm ? 'Left-Arm Pace Angle (+Var)' : player.bowlingStyle || 'Right-Arm Pace');
+  } else if (player.bowlingType === 'Spin') {
+    variationTags.push(isLeftArm ? 'Left-Arm Spin Angle (+Var)' : player.bowlingStyle || 'Spin');
+  }
+
+  const st = player.stats || {};
+  let careerLine = `${st.matches || 0} IPL Matches`;
+  if (player.role === 'Bowler') {
+    careerLine += ` • ${st.wickets || 0} Wkts @ ${Number(st.economy || 0).toFixed(2)} Econ`;
+  } else if (player.role === 'All-Rounder') {
+    careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs • ${st.wickets || 0} Wkts`;
+  } else {
+    careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs @ ${Number(st.strikeRate || 0).toFixed(1)} SR`;
+  }
+
+  return {
+    roleTag,
+    specialtyTag,
+    scoutSpotlight: {
+      eraBadge,
+      headlineRecord,
+      phaseFit,
+      variationTags,
+      careerLine,
+      interestingFact: getPlayerFunFact(player)
+    }
+  };
+}
+
 function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTopN) {
-  const isLeftArm = (p) => /left-arm|slow left/i.test(p.bowlingStyle || '');
-  const isRightArm = (p) => p.bowlingStyle && p.bowlingStyle !== 'None' && !isLeftArm(p);
+  const isLeftArm = isLeftArmStyle;
+  const isRightArm = isRightArmStyle;
 
   const pacers = paceContributors
     .filter((p) => (p.ratings?.paceBowling || 0) >= 65)
@@ -321,15 +443,6 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const hasSixthOption = capableCount >= 6;
 
   // Powerplay & Death phase pace evaluation (significant impact on paceBowling)
-  const isPPPacer = (p) =>
-    (p.ratings?.paceBowling || 0) >= 78 &&
-    ((p.stats?.economy || 99) <= 8.15 || (/fast/i.test(p.bowlingStyle || '') && p.role === 'Bowler'));
-  const isDeathPacer = (p) =>
-    (p.role === 'Bowler' || (p.ratings?.paceBowling || 0) >= 88) &&
-    (((p.ratings?.paceBowling || 0) >= 86 && (p.stats?.economy || 99) <= 8.55) ||
-      /death|yorker|slower/i.test(p.era || '') ||
-      ((p.ratings?.paceBowling || 0) >= 80 && (p.stats?.wickets || 0) >= 80 && (p.stats?.economy || 99) <= 8.75));
-
   const ppPacersCount = pacers.filter(isPPPacer).length;
   const deathPacersCount = pacers.filter(isDeathPacer).length;
   const ppAdjustment = ppPacersCount >= 2 ? 5 : ppPacersCount === 1 ? 1 : pacers.length > 0 ? -8 : 0;
@@ -681,15 +794,16 @@ function formatINRShort(n) {
 
 function serializePlayerPublic(player, includeRatings = false) {
   if (!player) return null;
+  const scouting = buildPlayerScoutingProfile(player);
   const base = {
     id: player.id, name: player.name, country: player.country, isOverseas: player.isOverseas,
     era: player.era, role: player.role, battingStyle: player.battingStyle, bowlingStyle: player.bowlingStyle,
+    battingPosition: player.battingPosition, bowlingType: player.bowlingType,
+    roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag, scoutSpotlight: scouting.scoutSpotlight,
     stats: player.stats, basePrice: player.basePrice, boughtPrice: player.boughtPrice ?? null, boughtRound: player.boughtRound ?? null
   };
   if (includeRatings) {
     base.ratings = player.ratings;
-    base.battingPosition = player.battingPosition;
-    base.bowlingType = player.bowlingType;
   }
   return base;
 }
@@ -1444,7 +1558,7 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function getState({ roomId, clientVersion }) {
+  async function getState({ roomId, clientVersion, fresh = false }) {
     const db = getDb();
     const now = Date.now();
     if (!db) {
@@ -1459,7 +1573,7 @@ export function createAuctionService(getDb, options = {}) {
         refreshExpiry(room);
         cacheRoom(room);
       }
-      if (!changed && clientVersion && Number(clientVersion) === room.version) return { unchanged: true };
+      if (!fresh && !changed && clientVersion && Number(clientVersion) === room.version) return { unchanged: true };
       return { room };
     }
 
@@ -1473,18 +1587,17 @@ export function createAuctionService(getDb, options = {}) {
 
     let room = null;
     const cached = roomCache.get(roomId);
-    const hasListener = roomListeners.has(roomId);
+    // Keep cache ultra-short (250ms) across all phases so frozen/multi Vercel lambdas never trap clients on older cards
+    const maxCacheAgeMs = fresh ? 0 : 250;
 
-    if (cached && (hasListener || now - cached.cachedAt < 1000)) {
+    if (!fresh && cached && now - cached.cachedAt < maxCacheAgeMs) {
       room = cached.room;
-      ensureListener(db, roomId);
     } else {
       try {
         const snap = await db.collection(COLLECTION).doc(roomId).get();
         if (!snap.exists) return { error: 'Room not found.', status: 404 };
         room = snap.data();
         cacheRoom(room);
-        ensureListener(db, roomId);
       } catch (err) {
         if (isQuotaError(err)) {
           quotaCooldownUntil = Date.now() + 30000;
@@ -1515,7 +1628,7 @@ export function createAuctionService(getDb, options = {}) {
       }
       return timeAdvanceInFlight.get(roomId);
     }
-    if (clientVersion && Number(clientVersion) === room.version) {
+    if (!fresh && clientVersion && Number(clientVersion) === room.version) {
       return { unchanged: true };
     }
     return { room };
