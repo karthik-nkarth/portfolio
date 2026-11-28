@@ -426,8 +426,8 @@ function shuffle(arr) {
 }
 
 function getLotSizeForTeamCount(teamCount) {
-  const table = { 2: 40, 3: 60, 4: 72, 5: 82, 6: 92, 7: 100 };
-  return table[Math.min(7, Math.max(2, Number(teamCount) || 2))] || 40;
+  const table = { 2: 40, 3: 60, 4: 72, 5: 82, 6: 92, 7: 100, 8: 115, 9: 132, 10: 150 };
+  return table[Math.min(10, Math.max(2, Number(teamCount) || 2))] || 40;
 }
 
 function buildGameAuctionPool(sampleSize = 100) {

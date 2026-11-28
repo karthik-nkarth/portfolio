@@ -2,7 +2,7 @@ import { ALL_PLAYERS, buildGameAuctionPool, getLotSizeForTeamCount } from './pla
 import { getPlayerFunFact } from './facts.js';
 
 const MIN_PLAYERS = 2;
-const MAX_PLAYERS = 7;
+const MAX_PLAYERS = 10;
 const STARTING_PURSE = 50000;
 const MAX_SQUAD_SIZE = 12;
 const MAX_OVERSEAS = 4;
@@ -25,7 +25,10 @@ const TEAM_THEMES = [
   { color: '#ef4444', label: 'Crimson Flame' },
   { color: '#10b981', label: 'Emerald Strike' },
   { color: '#f97316', label: 'Blaze Orange' },
-  { color: '#ec4899', label: 'Neon Magenta' }
+  { color: '#ec4899', label: 'Neon Magenta' },
+  { color: '#14b8a6', label: 'Teal Viper' },
+  { color: '#eab308', label: 'Solar Amber' },
+  { color: '#84cc16', label: 'Lime Surge' }
 ];
 
 const memoryRooms = new Map();

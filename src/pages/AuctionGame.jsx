@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.15';
+const APP_VERSION = 'v1.16';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 function PlayerRoleIcons({ player }) {
@@ -892,8 +892,8 @@ function AuctionGameInner() {
             <div className="ag-hero-pill">LIVE MULTIPLAYER • PRIME ERA EDITION</div>
             <h1>IPL PRIME <span className="ag-gold-text">AUCTION</span></h1>
             <p className="ag-muted">
-              2 to 7 managers. <strong>₹50,000</strong> purse. <strong>12-player</strong> squads (4 Overseas max).
-              Dynamic lot sizes (40–100 players) with live player stats.
+              2 to 10 managers. <strong>₹50,000</strong> purse. <strong>12-player</strong> squads (4 Overseas max).
+              Dynamic lot sizes (40–150 players) with live player stats.
             </p>
           </header>
 
@@ -1144,7 +1144,7 @@ function AuctionGameInner() {
               <div>
                 <div className="ag-tag">WAITING ROOM</div>
                 <h2 style={{ fontSize: '1.5rem', margin: '4px 0' }}>Share Room Credentials With Friends</h2>
-                <p className="ag-muted">2 to 7 teams can join on PC or Mobile. Host can start once at least 2 teams are ready.</p>
+                <p className="ag-muted">2 to 10 teams can join on PC or Mobile. Host can start once at least 2 teams are ready.</p>
               </div>
               <div className="ag-code-box">
                 <div><span>ROOM ID</span><strong>{state.roomId}</strong></div>
