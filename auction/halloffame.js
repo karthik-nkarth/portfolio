@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-const CACHE_DIR = path.join(os.tmpdir(), 'ipl-hof-cache-v2');
+const CACHE_DIR = path.join(os.tmpdir(), 'ipl-hof-cache-v3');
 const BASE_URL = 'https://iplhalloffame.com/';
 const PLAYER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -17,6 +17,19 @@ function ensureDir() {
     if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true });
   } catch {}
 }
+
+const SLUG_ALIASES = {
+  philsalt: 'philip-salt',
+  tnatarajan: 'thangarasu-natarajan',
+  abishekporel: 'abhishek-porel',
+  ksbharat: 'srikar-bharat',
+  jimmyneesham: 'james-neesham',
+  jpduminy: 'jean-paul-duminy',
+  stevesmith: 'steven-smith',
+  ssreesanth: 'shanthakumaran-sreesanth',
+  rsaikishore: 'sai-kishore',
+  gowthamkrishnappa: 'krishnappa-gowtham'
+};
 
 function normAlpha(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -161,7 +174,8 @@ export async function fetchHallOfFamePlayer(player) {
     let data = null;
     try {
       const idx = await getPlayersIndex();
-      const slug = idx.get(normAlpha(player.name)) || toSlug(player.name);
+      const nameKey = normAlpha(player.name);
+      const slug = SLUG_ALIASES[nameKey] || idx.get(nameKey) || toSlug(player.name);
       const html = await fetchText(`${BASE_URL}player/${encodeURIComponent(slug)}/`, 4500);
       if (html) {
         data = {

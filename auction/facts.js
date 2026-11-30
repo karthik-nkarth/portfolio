@@ -1,6 +1,14 @@
 // Curated IPL fun facts & records + stats-backed trivia for all 160 auction players.
 const CURATED_PLAYER_FACTS = {
-  kohli: 'Scored a record 973 runs with 4 centuries in IPL 2016 — an all-time single-season milestone never broken since.',
+  kohli: 'Holds the all-time IPL scoring record (9,300+ runs), 973 runs in 2016, and won Player of the Match in RCB’s 2026 title triumph.',
+  patidar: 'Took over as RCB captain in 2025 and delivered historic back-to-back IPL championships in 2025 and 2026 with explosive middle-order hitting.',
+  vaibhav_s: 'Youngest IPL sensation ever — smashed 776 runs at a 237+ strike rate in IPL 2026 to capture both the Orange Cap and Season MVP.',
+  priyansh: 'Lit up IPL 2025–26 for Punjab Kings with a 39-ball century against CSK and fearless 190+ SR powerplay assaults.',
+  sai: 'Captured the IPL 2025 Orange Cap with 759 runs for Gujarat Titans alongside a 96 in the 2023 Final, blending poise with 150 SR.',
+  prasidh: 'Won the IPL 2025 Purple Cap with 25 wickets for Gujarat Titans, extracting steep hit-the-deck bounce across all phases.',
+  krunal: 'First player to win two IPL Final Player of the Match awards — starring for Mumbai Indians in 2017 and RCB in their 2025 title run.',
+  abhishek: 'Powered SRH’s ultra-aggressive openers with a 170+ career IPL strike rate and blistering sub-20-ball powerplay fifties.',
+  salt: 'Delivered explosive 175+ SR powerplay launches at the top of the order across back-to-back IPL championship campaigns (KKR 2024 & RCB 2025–26).',
   dhoni: 'Holds the record for most wins as an IPL captain (133+) and has hit over 250 sixes largely in death overs.',
   rohit: 'Led Mumbai Indians to 5 IPL titles and has also claimed an IPL hat-trick as a part-time off-spinner!',
   abd: 'Shares both the 229-run (2016) and 215*-run highest IPL partnerships alongside Virat Kohli for RCB.',
@@ -30,10 +38,10 @@ const CURATED_PLAYER_FACTS = {
   gill: 'Cracked 890 runs with 3 hundreds in IPL 2023 to capture the Orange Cap at just 23 years old.',
   jaiswal: 'Hammered the fastest fifty in IPL history — 50 off just 13 balls at Eden Gardens in IPL 2023.',
   pant: 'Piled up 684 runs at 173.6 SR in 2018, including 128* off 63 balls against Sunrisers’ prime attack.',
-  rahul: 'Scored 600+ runs in 4 consecutive IPL seasons (2018–2021) while also keeping wicket and opening.',
+  klrahul: 'Scored 600+ runs in 4 consecutive IPL seasons (2018–2021) while also keeping wicket and opening.',
   dhawan: 'Scored back-to-back IPL centuries in 2020 and ranks among the top all-time run-getters with 6,700+ IPL runs.',
   samson: 'Became the first IPL batsman to score a century on captaincy debut (119 vs PBKS) in 2021.',
-  pandey_m: 'First Indian batsman to score an IPL century (114* in 2009) and slammed a match-winning 94* in the 2014 Final.',
+  pandey: 'First Indian batsman to score an IPL century (114* in 2009) and slammed a match-winning 94* in the 2014 Final.',
   rinku: 'Etched into IPL folklore in 2023 by hitting 5 consecutive last-over sixes to stun Gujarat Titans.',
   arshdeep: 'Master of wide death yorkers and new-ball swing, striking in both Powerplay and overs 17–20.',
   harshal: 'Tied Dwayne Bravo’s all-time single-season record of 32 wickets in IPL 2021 using deceptive dipping slower balls.',
@@ -49,7 +57,10 @@ const CURATED_PLAYER_FACTS = {
   yash_d: 'Bounced back to become RCB’s clutch death-overs bowler in IPL 2024, defending 17 off the final over against CSK.',
   shashank: 'Turned from an overlooked auction pick into Punjab’s sensational 2024 finisher, winning chases from dead-and-buried positions.',
   cummins: 'Captained SRH to IPL 2024’s record-breaking 287/3 blitz era while striking cleanly with hard lengths.',
-  klaasen: 'Smacks spinners out of the park from ball one — boasts one of the highest strike rates against spin in IPL history.',
+  rabada: 'Two-time Purple Cap winner (2020 with DC and 29 wickets in IPL 2026 for GT), striking with express pace in every phase.',
+  iyer: 'Only captain to guide multiple franchises to IPL Finals (DC 2020, KKR 2024 Champions, PBKS 2025 Final) while starring with nearly 500 runs in 2026.',
+  hazlewood: 'Precision new-ball and hard-length Australian quick who anchored RCB’s 2025–26 championship bowling attack.',
+  klass: 'Smacks spinners out of the park from ball one — boasts one of the highest strike rates against spin in IPL history.',
   pooran: 'Scored a sensational 15-ball fifty for LSG and crushes pace and spin equally in middle & death overs.'
 };
 

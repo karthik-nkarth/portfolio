@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { fetchHallOfFamePlayer } from './halloffame.js';
 
-const CACHE_DIR = path.join(os.tmpdir(), 'ipl-cricinfo-cache-v3');
+const CACHE_DIR = path.join(os.tmpdir(), 'ipl-cricinfo-cache-v4');
 const statsCache = new Map();
 const inFlight = new Map();
 
