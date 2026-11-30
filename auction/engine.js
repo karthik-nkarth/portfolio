@@ -7,7 +7,7 @@ const STARTING_PURSE = 50000;
 const MAX_SQUAD_SIZE = 12;
 const MAX_OVERSEAS = 4;
 const MIN_RESERVE_PER_SLOT = 300;
-const IDLE_TIMER_MS = 20000;
+const IDLE_TIMER_MS = 15000;
 const BID_TIMER_MS = 10000;
 const BID_GRACE_MS = 800;
 const LOT_RESULT_PAUSE_MS = 3300;
@@ -188,7 +188,10 @@ function advanceToNextLot(room) {
     .map((t) => t.id);
   room.bidHistory = [];
   room.lastLotOutcome = null;
-  for (const t of room.teams) t.currentLotBid = null;
+  for (const t of room.teams) {
+    t.currentLotBid = null;
+    t.currentLotStep = null;
+  }
 
   if (getEligibleTeams(room).length === 0) {
     resolveCurrentLot(room, 'No eligible bidder');
@@ -202,7 +205,7 @@ function advanceTimeIfNeeded(room) {
     if (room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) {
       if (resolveCurrentLot(room, '10-second countdown completed')) changed = true;
     } else if (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, '20-second display limit expired (no bids)')) changed = true;
+      if (resolveCurrentLot(room, '15-second display limit expired (no bids)')) changed = true;
     }
   }
   if (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) {
@@ -936,7 +939,8 @@ export function serializeRoom(room, viewerTeamId = null) {
       purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
       squadCount: t.squad?.length || 0, overseasCount: t.overseasCount,
       squad: (t.squad || []).map((e) => serializePlayerPublic(hydrateSquadEntry(e), revealRatings)).filter(Boolean),
-      roles: t.roles, currentLotBid: t.currentLotBid, disqualified: Boolean(t.disqualified),
+      roles: t.roles, currentLotBid: t.currentLotBid, currentLotStep: t.currentLotStep || null,
+      currentLotBidSeq: t.currentLotBidSeq || 0, disqualified: Boolean(t.disqualified),
       skippedCurrent: skippedSet.has(t.id), eligibleForCurrent: isTeamEligibleForCurrentLot(room, t)
     }))
   };
@@ -1251,7 +1255,7 @@ export function createAuctionService(getDb, options = {}) {
       teams: [{
         id: teamId, name: cleanName, isHost: true, quit: false,
         theme: { color: TEAM_THEMES[0].color, label: TEAM_THEMES[0].label, badge: makeTeamBadge(cleanName) },
-        purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, disqualified: false,
+        purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
         roles: { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false }
       }]
     });
@@ -1336,7 +1340,7 @@ export function createAuctionService(getDb, options = {}) {
       room.teams.push({
         id: assignedTeamId, name: cleanName, isHost: false, quit: false,
         theme: { color: themeBase.color, label: themeBase.label, badge: makeTeamBadge(cleanName) },
-        purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, disqualified: false,
+        purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
         roles: { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false }
       });
       return { checkpoint: true };
@@ -1416,6 +1420,8 @@ export function createAuctionService(getDb, options = {}) {
       for (const t of room.teams) {
         t.disqualified = false;
         t.currentLotBid = null;
+        t.currentLotStep = null;
+        t.currentLotBidSeq = 0;
       }
       advanceToNextLot(room);
       return { checkpoint: true };
@@ -1490,14 +1496,17 @@ export function createAuctionService(getDb, options = {}) {
         room.recentActionIds = [actionId, ...(room.recentActionIds || [])].slice(0, 30);
       }
 
+      const actualStep = room.highestBid === null ? val : Math.max(0, val - room.highestBid);
       team.currentLotBid = val;
+      team.currentLotStep = actualStep;
+      team.currentLotBidSeq = (team.currentLotBidSeq || 0) + 1;
       room.highestBid = val;
       room.highestBidderId = team.id;
       room.bidCount = (room.bidCount || 0) + 1;
       room.idleEndsAt = null;
       room.timerEndsAt = Date.now() + BID_TIMER_MS;
       room.bidHistory = [
-        { teamId: team.id, teamName: team.name, badge: team.theme.badge, color: team.theme.color, amount: val, timestamp: Date.now() },
+        { teamId: team.id, teamName: team.name, badge: team.theme.badge, color: team.theme.color, amount: val, step: actualStep, timestamp: Date.now() },
         ...(room.bidHistory || [])
       ].slice(0, 12);
 

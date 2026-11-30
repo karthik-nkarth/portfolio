@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { CollectorTriviaCard, HorseshoeArenaBackdrop, MobileTeamsBench } from '../components/AuctionHorseshoe';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.19';
+const APP_VERSION = 'v1.20';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 function PlayerRoleIcons({ player }) {
@@ -192,17 +193,16 @@ function AuctionGameInner() {
   const [landingErr, setLandingErr] = useState('');
   const [bidErr, setBidErr] = useState('');
   const [roleErr, setRoleErr] = useState('');
-  const [inspectedId, setInspectedId] = useState(null);
   const [modalTeamId, setModalTeamId] = useState(null);
   const [inspectedPlayer, setInspectedPlayer] = useState(null);
   const [pingMs, setPingMs] = useState(null);
   const [showQuitModal, setShowQuitModal] = useState(false);
-  const [mobTab, setMobTab] = useState('stage');
   const [soundOn, setSoundOn] = useState(true);
   const [copied, setCopied] = useState(false);
   const [verdictCopied, setVerdictCopied] = useState(false);
   const [expandedVerdictTeams, setExpandedVerdictTeams] = useState({});
   const [isSyncingBid, setIsSyncingBid] = useState(false);
+  const [optimisticBid, setOptimisticBid] = useState(null);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [nowServerMs, setNowServerMs] = useState(() => Date.now());
   const [liveStatsMap, setLiveStatsMap] = useState({});
@@ -367,15 +367,76 @@ function AuctionGameInner() {
     } catch {}
   }
 
-  function playSoldSequence() {
-    triggerHaptic([22, 120, 22, 120, 50]);
+  function playCrowdCheerAndClaps() {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      // 1. Stadium crowd roar swell
+      const roarLen = Math.floor(ctx.sampleRate * 1.45);
+      const roarBuf = ctx.createBuffer(1, roarLen, ctx.sampleRate);
+      const roarData = roarBuf.getChannelData(0);
+      let b0 = 0;
+      for (let i = 0; i < roarLen; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.96 * b0 + white * 0.08;
+        const env = i < roarLen * 0.18 ? i / (roarLen * 0.18) : Math.pow(1 - (i - roarLen * 0.18) / (roarLen * 0.82), 1.35);
+        roarData[i] = b0 * env;
+      }
+      const roarSrc = ctx.createBufferSource();
+      roarSrc.buffer = roarBuf;
+      const roarBp = ctx.createBiquadFilter();
+      roarBp.type = 'bandpass';
+      roarBp.frequency.setValueAtTime(680, now);
+      roarBp.Q.setValueAtTime(0.85, now);
+      const roarGain = ctx.createGain();
+      roarGain.gain.setValueAtTime(0.45, now);
+      roarSrc.connect(roarBp);
+      roarBp.connect(roarGain);
+      roarGain.connect(ctx.destination);
+      roarSrc.start(now);
+
+      // 2. Rapid overlapping applause claps
+      const clapLen = Math.floor(ctx.sampleRate * 0.045);
+      for (let c = 0; c < 14; c++) {
+        const delay = 0.04 + c * 0.085 + Math.random() * 0.035;
+        const buf = ctx.createBuffer(1, clapLen, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < clapLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (clapLen * 0.25));
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1150 + Math.random() * 950, now + delay);
+        bp.Q.setValueAtTime(1.8, now + delay);
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.18 * (1 - c / 20), now + delay);
+        src.connect(bp);
+        bp.connect(cg);
+        cg.connect(ctx.destination);
+        src.start(now + delay);
+      }
+
+      // 3. Triumphant stadium brass fanfare chord
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        setTimeout(() => playTone(freq, idx === 3 ? 0.42 : 0.22, 'triangle', 0.085), idx * 95);
+      });
+    } catch {}
+  }
+
+  function playSoldSequence(isBigSale = false) {
+    triggerHaptic(isBigSale ? [35, 90, 35, 90, 80, 45, 80] : [22, 120, 22, 120, 50]);
     playWoodMallet(0.85);
     setTimeout(() => playWoodMallet(0.95), 980);
-    setTimeout(() => playWoodMallet(1.15), 1530);
+    setTimeout(() => playWoodMallet(1.18), 1530);
     setTimeout(() => {
-      playTone(523.25, 0.14, 'triangle', 0.08);
-      setTimeout(() => playTone(783.99, 0.24, 'triangle', 0.09), 110);
-    }, 1880);
+      if (isBigSale) {
+        playCrowdCheerAndClaps();
+      } else {
+        playTone(523.25, 0.14, 'triangle', 0.08);
+        setTimeout(() => playTone(783.99, 0.24, 'triangle', 0.09), 110);
+      }
+    }, 1860);
   }
 
   async function apiPost(path, body) {
@@ -442,6 +503,12 @@ function AuctionGameInner() {
     }
     setNowServerMs(recvNow);
     setState(next);
+    setOptimisticBid((prev) => {
+      if (!prev) return null;
+      if (next.phase !== 'AUCTION' || next.currentPlayer?.id !== prev.playerId) return null;
+      if ((next.highestBid || 0) >= prev.amount || next.highestBidderId === prev.teamId) return null;
+      return prev;
+    });
     setReconnecting(false);
     saveSnapshot(next);
     if (nextTeamId) {
@@ -569,7 +636,7 @@ function AuctionGameInner() {
         return;
       }
       const inFastPhase = state?.phase === 'AUCTION' || state?.phase === 'LOT_RESULT';
-      const baseMs = inFastPhase ? 550 : 2000;
+      const baseMs = inFastPhase ? 400 : 1800;
       const waitMs = customMs ?? baseMs;
       timerId = setTimeout(runPoll, waitMs);
     }
@@ -711,8 +778,12 @@ function AuctionGameInner() {
       const outKey = `${state.round}-${state.lotNumber}-${state.lastLotOutcome.status}`;
       if (lastOutcomeKeyRef.current !== outKey) {
         lastOutcomeKeyRef.current = outKey;
-        if (state.lastLotOutcome.status === 'SOLD') playSoldSequence();
-        else {
+        const out = state.lastLotOutcome;
+        if (out.status === 'SOLD') {
+          const isBigSale = out.player?.era === 'Legend' || (out.player?.basePrice || 0) >= 2000 || (out.price || 0) >= 3500;
+          playSoldSequence(isBigSale);
+          if (isBigSale) setTimeout(() => launchConfetti(85), 1820);
+        } else {
           triggerHaptic([35]);
           playTone(280, 0.14, 'sawtooth', 0.05);
           setTimeout(() => playTone(210, 0.22, 'sawtooth', 0.05), 120);
@@ -721,7 +792,7 @@ function AuctionGameInner() {
     }
     if (state.phase === 'ANALYZED' && state.analysis?.standings?.some((s) => s.isWinner)) {
       triggerHaptic([40, 80, 60]);
-      launchConfetti();
+      launchConfetti(110);
     }
   }, [state]);
 
@@ -744,13 +815,13 @@ function AuctionGameInner() {
     return () => clearInterval(id);
   }, [state?.phase, state?.timerEndsAt, state?.idleEndsAt, state?.bidCount, isSyncingBid]);
 
-  function launchConfetti() {
+  function launchConfetti(count = 110) {
     const canvas = confettiRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
-    const pieces = Array.from({ length: 110 }, () => ({
+    const pieces = Array.from({ length: count }, () => ({
       x: Math.random() * canvas.width, y: Math.random() * -canvas.height,
       w: 6 + Math.random() * 6, h: 8 + Math.random() * 8,
       vy: 2.5 + Math.random() * 3.5, vx: -1.5 + Math.random() * 3, rot: Math.random() * 360,
@@ -809,7 +880,16 @@ function AuctionGameInner() {
 
     const bidPlayerId = state.currentPlayer.id;
     const actionId = `${me.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const instantStep = state.highestBid === null ? val : Math.max(0, val - state.highestBid);
     setBidErr('');
+    setOptimisticBid({
+      playerId: bidPlayerId,
+      teamId: me.id,
+      teamName: me.name,
+      amount: val,
+      step: instantStep,
+      seq: (me.currentLotBidSeq || 0) + 1
+    });
     setIsSyncingBid(true);
     triggerHaptic(18);
     playTone(620, 0.08, 'triangle', 0.08);
@@ -831,6 +911,7 @@ function AuctionGameInner() {
         applyNewState(res.state, null, false);
       }
       if (!res.ok) {
+        setOptimisticBid(null);
         setBidErr(res.error);
         setTimeout(() => setBidErr(''), 2800);
       }
@@ -967,7 +1048,7 @@ function AuctionGameInner() {
             <div className="ag-rule-chip"><strong>₹50,000</strong><span>INR Purse</span></div>
             <div className="ag-rule-chip"><strong>12 Players</strong><span>11 XI + 1 Impact</span></div>
             <div className="ag-rule-chip"><strong>Max 4</strong><span>Overseas Rule</span></div>
-            <div className="ag-rule-chip"><strong>20s / 10s</strong><span>Idle / Bid Clock</span></div>
+            <div className="ag-rule-chip"><strong>15s / 10s</strong><span>Idle / Bid Clock</span></div>
             <div className="ag-rule-chip"><strong>2 Rounds</strong><span>Unsold Comeback</span></div>
             <div className="ag-rule-chip"><strong>11 Metrics</strong><span>Skill + L/R Balance</span></div>
           </section>
@@ -981,49 +1062,67 @@ function AuctionGameInner() {
 
   const isSpectator = Boolean(state.isSpectator) || teamId === 'SPECTATOR';
   const me = isSpectator ? null : state.teams.find((t) => t.id === teamId);
-  const inspected = state.teams.find((t) => t.id === (inspectedId || me?.id || state.teams[0]?.id)) || me || state.teams[0];
   const p = state.currentPlayer;
-  const isLeader = state.highestBidderId === me?.id;
+
+  const optActive = Boolean(optimisticBid && p && optimisticBid.playerId === p.id && state.phase === 'AUCTION');
+  const displayTeams = optActive
+    ? state.teams.map((t) =>
+        t.id === optimisticBid.teamId
+          ? { ...t, currentLotBid: optimisticBid.amount, currentLotStep: optimisticBid.step, currentLotBidSeq: optimisticBid.seq }
+          : t
+      )
+    : state.teams;
+  const displayHighestBid = optActive ? optimisticBid.amount : state.highestBid;
+  const displayHighestBidderId = optActive ? optimisticBid.teamId : state.highestBidderId;
+  const displayHighestBidderName = optActive ? optimisticBid.teamName : state.highestBidderName;
+  const bidCount = (state.bidCount || 0) + (optActive && (state.highestBid === null || optimisticBid.amount > state.highestBid) ? 1 : 0);
+
+  const isLeader = displayHighestBidderId === me?.id;
   const isSkipped = me?.skippedCurrent;
   const cannotBid = state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid;
-  const bidCount = state.bidCount || 0;
 
-  const isBidClock = Boolean(state.timerEndsAt) || isSyncingBid;
+  const idleLimitMs = (state.rules?.idleTimerSeconds || 15) * 1000;
+  const isBidClock = Boolean(state.timerEndsAt) || isSyncingBid || optActive;
   const activeBidDeadline = deadlinesRef.current.bidDeadline || state.timerEndsAt;
   const activeIdleDeadline = deadlinesRef.current.idleDeadline || state.idleEndsAt;
-  const msLeft = isSyncingBid
+  const msLeft = isSyncingBid || optActive
     ? 10000
     : state.timerEndsAt
     ? Math.max(0, activeBidDeadline - nowServerMs)
     : state.idleEndsAt
     ? Math.max(0, activeIdleDeadline - nowServerMs)
-    : 20000;
+    : idleLimitMs;
   const timerPct = isBidClock
     ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
-    : Math.max(0, Math.min(100, (msLeft / 20000) * 100));
-  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 6000;
+    : Math.max(0, Math.min(100, (msLeft / idleLimitMs) * 100));
+  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 5000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 
   const baseOrCurrent = state.highestBid === null ? (p?.basePrice || 300) : state.highestBid;
   const quickButtons = [];
-  if (bidCount < 4) {
+  if ((state.bidCount || 0) < 4) {
     quickButtons.push({
       label: state.highestBid === null ? 'Bid Base' : '+₹100',
       val: state.highestBid === null ? baseOrCurrent : baseOrCurrent + 100,
       step: state.highestBid === null ? 0 : 100
     });
   }
-  if (bidCount < 8) {
+  if ((state.bidCount || 0) < 8) {
     quickButtons.push({ label: '+₹200', val: baseOrCurrent + 200, step: 200 });
   }
-  if (bidCount < 12) {
+  if ((state.bidCount || 0) < 12) {
     quickButtons.push({ label: '+₹500', val: baseOrCurrent + 500, step: 500 });
   }
   quickButtons.push({ label: '+₹1,000', val: baseOrCurrent + 1000, step: 1000 });
 
   const inAuctionView = state.phase === 'AUCTION' || state.phase === 'LOT_RESULT';
   const modalTeam = modalTeamId ? state.teams.find((t) => t.id === modalTeamId) : null;
+  const lotOutcome = state.phase === 'LOT_RESULT' ? state.lastLotOutcome : null;
+  const isBigLotSale = Boolean(
+    lotOutcome?.status === 'SOLD' &&
+      (lotOutcome.player?.era === 'Legend' || (lotOutcome.player?.basePrice || 0) >= 2000 || (lotOutcome.price || 0) >= 3500)
+  );
 
   function summarizeLR(squad = []) {
     const lhb = squad.filter((x) => x.battingStyle === 'LHB').length;
@@ -1138,14 +1237,6 @@ function AuctionGameInner() {
         </div>
       </header>
 
-      {(state.phase === 'AUCTION' || state.phase === 'LOT_RESULT') && (
-        <nav className="ag-mob-tabs">
-          <button type="button" className={`ag-mob-tab ${mobTab === 'stage' ? 'active' : ''}`} onClick={() => setMobTab('stage')}>Auction Stage</button>
-          <button type="button" className={`ag-mob-tab ${mobTab === 'teams' ? 'active' : ''}`} onClick={() => setMobTab('teams')}>All Purses &amp; Squads</button>
-          <button type="button" className={`ag-mob-tab ${mobTab === 'mysquad' ? 'active' : ''}`} onClick={() => setMobTab('mysquad')}>My Squad ({me?.squadCount || 0}/12)</button>
-        </nav>
-      )}
-
       {state.phase === 'LOBBY' && (
         <section className="ag-lobby">
           <div className="ag-card ag-lobby-card">
@@ -1217,100 +1308,55 @@ function AuctionGameInner() {
       )}
 
       {(state.phase === 'AUCTION' || state.phase === 'LOT_RESULT') && p && (
-        <section className="ag-auction-grid">
-          <aside className="ag-rail">
-            <div className="ag-rail-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <h3 style={{ margin: 0, fontSize: '1rem' }}>Live Franchises &amp; Purses</h3>
-              <span className="ag-muted-xs">Tap any team to inspect</span>
+        <section className={`ag-arena-shell ${isBigLotSale ? 'is-rgb-party' : ''}`}>
+          {isBigLotSale && (
+            <div className="ag-rgb-lights" aria-hidden="true">
+              <span className="ag-rgb-beam b1" />
+              <span className="ag-rgb-beam b2" />
+              <span className="ag-rgb-beam b3" />
             </div>
+          )}
 
-            <div className="ag-teams-strip">
-              {state.teams.map((t) => {
-                const leading = state.highestBidderId === t.id;
-                return (
-                  <div
-                    key={t.id}
-                    className={`ag-team-tile ${leading ? 'is-leading' : ''} ${t.skippedCurrent ? 'is-skipped' : ''} ${inspected?.id === t.id ? 'is-inspected' : ''}`}
-                    onClick={() => {
-                      setInspectedId(t.id);
-                      if (window.innerWidth <= 1024) setModalTeamId(t.id);
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                      <AvatarIcon color={t.theme.color} isHost={t.isHost} />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: '0.84rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {t.name} {t.id === teamId ? '★' : ''}
-                        </div>
-                        <div className="ag-muted-xs">{t.quit ? 'QUIT' : `${t.squadCount}/12 • OS ${t.overseasCount}/4`}</div>
+          {/* Mobile/Tablet compact 2-column bench (exact active seats only) */}
+          <div className="ag-mob-bench-wrap">
+            <MobileTeamsBench
+              teams={displayTeams}
+              myTeamId={teamId}
+              highestBidderId={displayHighestBidderId}
+              selectedTeamId={modalTeamId}
+              isOverseasLot={Boolean(p.isOverseas)}
+              onSelectTeam={(id) => setModalTeamId(id)}
+            />
+          </div>
+
+          {/* Desktop Curved Broadcast Horseshoe Arena */}
+          <div className="ag-horseshoe-stage">
+            <HorseshoeArenaBackdrop
+              teams={displayTeams}
+              myTeamId={teamId}
+              highestBidderId={displayHighestBidderId}
+              selectedTeamId={modalTeamId}
+              isOverseasLot={Boolean(p.isOverseas)}
+              onSelectTeam={(id) => setModalTeamId(id)}
+            />
+
+            <div className="ag-center-duo">
+              <div className={`ag-card ag-game-card ${isBigLotSale ? 'is-mega-card' : ''}`}>
+                {lotOutcome && (
+                  <div className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
+                    {lotOutcome.status === 'SOLD' && <WoodMalletSvg />}
+                    <div className={`ag-stamp ${lotOutcome.status === 'SOLD' ? 'sold' : 'unsold'}`}>
+                      {lotOutcome.status === 'SOLD' ? 'SOLD!' : 'UNSOLD'}
+                    </div>
+                    {isBigLotSale && (
+                      <div className="ag-mega-banner">
+                        ⭐ MARQUEE BLOCKBUSTER SALE! 👏🎉
                       </div>
-                    </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700, fontSize: '0.82rem', color: '#6ee7b7' }}>{formatINR(t.purse)}</div>
-                      {t.quit ? (
-                        <span className="ag-skip-badge">LEFT</span>
-                      ) : t.skippedCurrent ? (
-                        <span className="ag-skip-badge">
-                          {p.isOverseas && t.overseasCount >= 4 ? '❌ OS FULL' : '❌ SKIP'}
-                        </span>
-                      ) : t.currentLotBid ? (
-                        <span className={`ag-bubble ${leading ? 'is-leading' : ''}`}>{formatINR(t.currentLotBid)}</span>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {inspected && (
-              <div className="ag-card ag-inspector">
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
-                  <strong>{inspected.name}</strong>
-                  <span className="ag-muted-xs">{inspected.squadCount}/12 • {formatINR(inspected.purse)} left</span>
-                </div>
-                {inspected.squad.length > 0 && (() => {
-                  const s = summarizeLR(inspected.squad);
-                  return (
-                    <div className="ag-lr-summary">
-                      <span className="ag-lr-chip">LHB: {s.lhb} • RHB: {s.rhb}</span>
-                      <span className="ag-lr-chip">L-Arm: {s.lArm} • R-Arm: {s.rArm}</span>
-                    </div>
-                  );
-                })()}
-                <div className="ag-inspector-list">
-                  {inspected.squad.length === 0 ? (
-                    <span className="ag-muted-xs">No players drafted yet.</span>
-                  ) : (
-                    inspected.squad.map((sp) => (
-                      <div key={sp.id} className="ag-squad-row">
-                        <span className="ag-squad-name-wrap">
-                          <PlayerRoleIcons player={sp} />
-                          <span className="ag-squad-name-txt">{sp.name}</span>
-                        </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                          <strong style={{ color: '#fbbf24', fontFamily: 'ui-monospace, monospace' }}>{formatINR(sp.boughtPrice)}</strong>
-                          <button type="button" className="ag-plus-btn" title={`View ${sp.name} stats`} onClick={() => setInspectedPlayer(sp)}>+</button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </aside>
-
-          <main className="ag-stage">
-              <div className="ag-card ag-game-card">
-                {state.phase === 'LOT_RESULT' && state.lastLotOutcome && (
-                  <div className="ag-overlay">
-                    {state.lastLotOutcome.status === 'SOLD' && <WoodMalletSvg />}
-                    <div className={`ag-stamp ${state.lastLotOutcome.status === 'SOLD' ? 'sold' : 'unsold'}`}>
-                      {state.lastLotOutcome.status === 'SOLD' ? 'SOLD!' : 'UNSOLD'}
-                    </div>
-                    <div style={{ fontSize: '1.08rem', fontWeight: 700 }}>
-                      {state.lastLotOutcome.status === 'SOLD'
-                        ? `${state.lastLotOutcome.player.name} → ${state.lastLotOutcome.winnerTeamName} for ${formatINR(state.lastLotOutcome.price)}`
-                        : `${state.lastLotOutcome.player.name} • ${state.lastLotOutcome.reason}`}
+                    )}
+                    <div style={{ fontSize: '1.05rem', fontWeight: 800 }}>
+                      {lotOutcome.status === 'SOLD'
+                        ? `${lotOutcome.player.name} → ${lotOutcome.winnerTeamName} for ${formatINR(lotOutcome.price)}`
+                        : `${lotOutcome.player.name} • ${lotOutcome.reason}`}
                     </div>
                   </div>
                 )}
@@ -1318,13 +1364,13 @@ function AuctionGameInner() {
                 <div className="ag-card-face">
                   <div className="ag-spotlight" />
                   <div className="ag-card-top">
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                       <span className="ag-pill ag-pill-era">{p.era}</span>
                       <span className={`ag-pill ${p.isOverseas ? 'ag-pill-os' : 'ag-pill-ind'}`}>
-                        {p.isOverseas ? `✈️ OVERSEAS (${p.country})` : 'INDIAN'}
+                        {p.isOverseas ? `✈️ OS (${p.country})` : 'INDIAN'}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       {p.roleTag && <span className="ag-pill ag-pill-pos">{p.roleTag}</span>}
                       {p.specialtyTag && <span className="ag-pill ag-pill-spec">{p.specialtyTag}</span>}
                       <span className="ag-pill ag-pill-role">{p.role}</span>
@@ -1364,22 +1410,25 @@ function AuctionGameInner() {
                       <span className="ag-muted-xs" style={{ display: 'block' }}>BASE PRICE</span>
                       <strong className="ag-bid-base-val">{formatINR(p.basePrice)}</strong>
                     </div>
-                    <div style={{ textAlign: 'right' }}>
+                    <div style={{ textAlign: 'right', minWidth: 0 }}>
                       <span className="ag-muted-xs" style={{ display: 'block' }}>HIGHEST BID</span>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 6 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 6, maxWidth: '100%' }}>
                         <strong className="ag-bid-high-val">
-                          {state.highestBid !== null ? formatINR(state.highestBid) : 'No Bids Yet'}
+                          {displayHighestBid !== null ? formatINR(displayHighestBid) : 'No Bids Yet'}
                         </strong>
-                        {state.highestBidderName && (
-                          <span className="ag-leader-badge" style={{ background: state.teams.find((t) => t.id === state.highestBidderId)?.theme.color, color: '#090d16' }}>
-                            {state.highestBidderName}
+                        {displayHighestBidderName && (
+                          <span
+                            className="ag-leader-badge"
+                            style={{ background: state.teams.find((t) => t.id === displayHighestBidderId)?.theme.color, color: '#090d16' }}
+                          >
+                            {displayHighestBidderName}
                           </span>
                         )}
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', marginBottom: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', marginBottom: 5 }}>
                     <span className="ag-muted">
                       {isSyncingBid
                         ? 'Locking bid...'
@@ -1399,7 +1448,7 @@ function AuctionGameInner() {
                 {isSpectator ? (
                   <div className="ag-spectator-banner">
                     <span>👁 <strong>Spectator View</strong> • Bids: <strong style={{ color: '#fbbf24' }}>{bidCount}</strong></span>
-                    <span className="ag-muted-xs">Watching live table</span>
+                    <span className="ag-muted-xs">Tap any seat for team roster</span>
                   </div>
                 ) : (
                   <div className="ag-actions-dock">
@@ -1438,43 +1487,13 @@ function AuctionGameInner() {
                 )}
               </div>
 
-              {p.scoutSpotlight && (
-                <aside key={`spot-${p.id}`} className="ag-card ag-spotlight-card ag-playing-card">
-                  <div className="ag-card-corner-pip top">★ IPL</div>
-                  <div className="ag-spot-head">
-                    <span className="ag-spot-kicker">✦ PLAYER TRIVIA</span>
-                    <span className="ag-pill ag-pill-era">{p.scoutSpotlight.eraBadge}</span>
-                  </div>
+              <CollectorTriviaCard key={`spot-${p.id}`} player={p} />
+            </div>
 
-                  <div className="ag-spot-record">
-                    <div className="ag-spot-record-label">PEAK RECORD &amp; LEGACY</div>
-                    <div className="ag-spot-record-val">🏆 {p.scoutSpotlight.headlineRecord}</div>
-                  </div>
-
-                  {p.scoutSpotlight.interestingFact && (
-                    <div className="ag-spot-fact">
-                      <div className="ag-spot-label">💡 DID YOU KNOW?</div>
-                      <p className="ag-spot-fact-text">{p.scoutSpotlight.interestingFact}</p>
-                    </div>
-                  )}
-
-                  <div className="ag-spot-section">
-                    <div className="ag-spot-label">PLAYER PROFILE TAGS</div>
-                    <div className="ag-spot-vars">
-                      {(p.scoutSpotlight.variationTags || []).map((tag) => (
-                        <span key={tag} className="ag-spot-var-chip">{tag}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="ag-spot-footer">
-                    <div className="ag-spot-label">CAREER MILESTONE</div>
-                    <div className="ag-spot-career">{p.scoutSpotlight.careerLine}</div>
-                  </div>
-                  <div className="ag-card-corner-pip bottom">IPL ★</div>
-                </aside>
-              )}
-            </main>
+            <div className="ag-table-hint">
+              Tap any seat around the table to open only that player&apos;s team
+            </div>
+          </div>
         </section>
       )}
 
@@ -1812,13 +1831,13 @@ function AuctionGameInner() {
           </button>
           <span className="ag-version-pill">{APP_VERSION}</span>
         </div>
-        {inAuctionView && (me || state.teams[0]) && (
+        {inAuctionView && me && (
           <button
             type="button"
             className="ag-mob-squad-fab"
-            onClick={() => setModalTeamId(me?.id || state.teams[0]?.id)}
+            onClick={() => setModalTeamId(me.id)}
           >
-            {me ? `Squads (${me.squadCount}/12) +` : 'View Squads +'}
+            My Team ({me.squadCount}/12)
           </button>
         )}
       </div>
@@ -1842,23 +1861,16 @@ function AuctionGameInner() {
 
       {modalTeam && (
         <div className="ag-modal-bg" onClick={() => setModalTeamId(null)}>
-          <div className="ag-card ag-team-sheet" style={{ maxWidth: 500, width: '100%', maxHeight: '82vh', padding: 18, overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-            <div className="ag-modal-team-tabs">
-              {state.teams.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`ag-modal-team-tab ${t.id === modalTeam.id ? 'active' : ''}`}
-                  onClick={() => setModalTeamId(t.id)}
-                >
-                  {t.name}{t.id === teamId ? ' ★' : ''} ({t.squadCount})
-                </button>
-              ))}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <div>
-                <h3 style={{ margin: 0 }}>{modalTeam.name}</h3>
-                <span className="ag-muted-xs">{modalTeam.squadCount}/12 • OS {modalTeam.overseasCount}/4 • {formatINR(modalTeam.purse)} left</span>
+          <div className="ag-card ag-team-sheet" style={{ maxWidth: 480, width: '100%', maxHeight: '82vh', padding: 18, overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <span style={{ width: 14, height: 14, borderRadius: '50%', background: modalTeam.theme?.color || '#38bdf8', flexShrink: 0 }} />
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {modalTeam.name}{modalTeam.id === teamId ? ' ★' : ''}
+                  </h3>
+                  <span className="ag-muted-xs">{modalTeam.squadCount}/12 Players • OS {modalTeam.overseasCount}/4 • {formatINR(modalTeam.purse)} left</span>
+                </div>
               </div>
               <button type="button" className="ag-icon-btn" onClick={() => setModalTeamId(null)}>✕</button>
             </div>
