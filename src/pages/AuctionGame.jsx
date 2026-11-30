@@ -1325,7 +1325,7 @@ function AuctionGameInner() {
               highestBidderId={displayHighestBidderId}
               selectedTeamId={modalTeamId}
               isOverseasLot={Boolean(p.isOverseas)}
-              onSelectTeam={(id) => setModalTeamId(id)}
+              onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
             />
           </div>
 
@@ -1338,7 +1338,7 @@ function AuctionGameInner() {
                 highestBidderId={displayHighestBidderId}
                 selectedTeamId={modalTeamId}
                 isOverseasLot={Boolean(p.isOverseas)}
-                onSelectTeam={(id) => setModalTeamId(id)}
+                onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
               />
 
               <div className="ag-center-duo">
@@ -1862,8 +1862,8 @@ function AuctionGameInner() {
       )}
 
       {modalTeam && (
-        <div className="ag-modal-bg" onClick={() => setModalTeamId(null)}>
-          <div className="ag-card ag-team-sheet" style={{ maxWidth: 480, width: '100%', maxHeight: '82vh', padding: 18, overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <div className="ag-team-sheet-dock" onClick={() => setModalTeamId(null)}>
+          <div className="ag-card ag-team-sheet" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 <span style={{ width: 14, height: 14, borderRadius: '50%', background: modalTeam.theme?.color || '#38bdf8', flexShrink: 0 }} />
