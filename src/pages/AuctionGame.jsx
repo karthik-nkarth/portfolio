@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.20';
+const APP_VERSION = 'v1.21';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 const SQUAD_ORDER_GROUPS = [
@@ -29,9 +29,13 @@ function compareSquadPlayers(a, b) {
     const typeA = a?.bowlingType === 'Pace' ? 0 : 1;
     const typeB = b?.bowlingType === 'Pace' ? 0 : 1;
     if (typeA !== typeB) return typeA - typeB;
-    return Number(a?.stats?.economy || 99) - Number(b?.stats?.economy || 99);
+    const econDiff = Number(a?.stats?.economy || 99) - Number(b?.stats?.economy || 99);
+    if (econDiff !== 0) return econDiff;
+  } else {
+    const srDiff = Number(b?.stats?.strikeRate || 0) - Number(a?.stats?.strikeRate || 0);
+    if (srDiff !== 0) return srDiff;
   }
-  return Number(b?.stats?.strikeRate || 0) - Number(a?.stats?.strikeRate || 0);
+  return String(a?.name || '').localeCompare(String(b?.name || ''));
 }
 
 function groupSquadByOrder(squad = []) {

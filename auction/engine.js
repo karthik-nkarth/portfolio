@@ -99,6 +99,9 @@ function enterRoleSelection(room) {
   room.highestBidderId = null;
 
   for (const team of room.teams) {
+    team.currentLotBid = null;
+    team.currentLotStep = null;
+    team.currentLotBidSeq = 0;
     if (team.quit || (team.squad?.length || 0) < MAX_SQUAD_SIZE) {
       team.disqualified = true;
       team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true };
@@ -191,6 +194,7 @@ function advanceToNextLot(room) {
   for (const t of room.teams) {
     t.currentLotBid = null;
     t.currentLotStep = null;
+    t.currentLotBidSeq = 0;
   }
 
   if (getEligibleTeams(room).length === 0) {
@@ -879,6 +883,28 @@ function formatINRShort(n) {
   return `₹${Number(n || 0).toLocaleString('en-IN')}`;
 }
 
+function compareSerializedSquadPlayers(a, b) {
+  const rankOf = (p) => {
+    if (!p || p.role === 'Bowler') return 4;
+    if (p.battingPosition === 'Top Order') return 1;
+    if (p.battingPosition === 'Middle Order') return 2;
+    return 3;
+  };
+  const ra = rankOf(a);
+  const rb = rankOf(b);
+  if (ra !== rb) return ra - rb;
+  if (ra === 4) {
+    const typeDiff = (a?.bowlingType === 'Pace' ? 0 : 1) - (b?.bowlingType === 'Pace' ? 0 : 1);
+    if (typeDiff !== 0) return typeDiff;
+    const econDiff = Number(a?.stats?.economy || 99) - Number(b?.stats?.economy || 99);
+    if (econDiff !== 0) return econDiff;
+  } else {
+    const srDiff = Number(b?.stats?.strikeRate || 0) - Number(a?.stats?.strikeRate || 0);
+    if (srDiff !== 0) return srDiff;
+  }
+  return String(a?.name || '').localeCompare(String(b?.name || ''));
+}
+
 function serializePlayerPublic(player, includeRatings = false) {
   if (!player) return null;
   const scouting = buildPlayerScoutingProfile(player);
@@ -956,7 +982,10 @@ export function serializeRoom(room, viewerTeamId = null) {
       id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit), theme: t.theme,
       purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
       squadCount: t.squad?.length || 0, overseasCount: t.overseasCount,
-      squad: (t.squad || []).map((e) => serializePlayerPublic(hydrateSquadEntry(e), revealRatings)).filter(Boolean),
+      squad: (t.squad || [])
+        .map((e) => serializePlayerPublic(hydrateSquadEntry(e), revealRatings))
+        .filter(Boolean)
+        .sort(compareSerializedSquadPlayers),
       roles: t.roles, currentLotBid: t.currentLotBid, currentLotStep: t.currentLotStep || null,
       currentLotBidSeq: t.currentLotBidSeq || 0, disqualified: Boolean(t.disqualified),
       skippedCurrent: skippedSet.has(t.id), eligibleForCurrent: isTeamEligibleForCurrentLot(room, t)
