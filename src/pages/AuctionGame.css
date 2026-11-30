@@ -747,10 +747,77 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 6px 9px;
   border-radius: 10px;
   background: rgba(7, 11, 20, 0.72);
-  font-size: 0.82rem;
+  border: 1px solid rgba(148, 163, 184, 0.08);
+  font-size: 0.8rem;
+}
+
+.ag-roster-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ag-roster-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ag-roster-sec-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  border-left: 3px solid currentColor;
+}
+.ag-roster-sec-hdr.is-open { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; }
+.ag-roster-sec-hdr.is-mid { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; }
+.ag-roster-sec-hdr.is-low { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+.ag-roster-sec-hdr.is-bowl { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+
+.ag-pos-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+.ag-pos-badge.is-open { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+.ag-pos-badge.is-mid { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.45); }
+.ag-pos-badge.is-low { background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }
+.ag-pos-badge.is-bowl { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
+
+.ag-squad-row-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.ag-squad-stat {
+  font-family: ui-monospace, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.ag-squad-price {
+  font-family: ui-monospace, monospace;
+  font-size: 0.78rem;
+  color: #fbbf24;
+  white-space: nowrap;
 }
 
 .ag-card-face {
@@ -915,7 +982,7 @@
   position: fixed;
   right: 16px;
   bottom: 16px;
-  width: clamp(275px, 24.5vw, 390px);
+  width: clamp(305px, 27vw, 430px);
   z-index: 75;
   pointer-events: none;
 }
@@ -923,7 +990,7 @@
 .ag-team-sheet-dock .ag-team-sheet {
   pointer-events: auto;
   width: 100%;
-  max-height: min(44dvh, 390px);
+  max-height: min(48dvh, 430px);
   padding: 13px 14px;
   overflow-y: auto;
   border: 1px solid rgba(56, 189, 248, 0.52);

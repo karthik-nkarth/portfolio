@@ -5,6 +5,48 @@ import './AuctionGame.css';
 const APP_VERSION = 'v1.20';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
+const SQUAD_ORDER_GROUPS = [
+  { key: 'open', title: '1. OPENING / TOP ORDER', badge: 'OPEN', rank: 1 },
+  { key: 'mid', title: '2. MIDDLE ORDER', badge: 'MID', rank: 2 },
+  { key: 'low', title: '3. LOWER ORDER / FINISHER', badge: 'LOW', rank: 3 },
+  { key: 'bowl', title: '4. BOWLERS', badge: 'BOWL', rank: 4 }
+];
+
+function getSquadOrderKey(player) {
+  if (!player) return 'mid';
+  if (player.role === 'Bowler') return 'bowl';
+  if (player.battingPosition === 'Top Order') return 'open';
+  if (player.battingPosition === 'Middle Order') return 'mid';
+  return 'low';
+}
+
+function compareSquadPlayers(a, b) {
+  const rankMap = { open: 1, mid: 2, low: 3, bowl: 4 };
+  const ka = getSquadOrderKey(a);
+  const kb = getSquadOrderKey(b);
+  if (ka !== kb) return rankMap[ka] - rankMap[kb];
+  if (ka === 'bowl') {
+    const typeA = a?.bowlingType === 'Pace' ? 0 : 1;
+    const typeB = b?.bowlingType === 'Pace' ? 0 : 1;
+    if (typeA !== typeB) return typeA - typeB;
+    return Number(a?.stats?.economy || 99) - Number(b?.stats?.economy || 99);
+  }
+  return Number(b?.stats?.strikeRate || 0) - Number(a?.stats?.strikeRate || 0);
+}
+
+function groupSquadByOrder(squad = []) {
+  const buckets = { open: [], mid: [], low: [], bowl: [] };
+  for (const player of squad) {
+    buckets[getSquadOrderKey(player)].push(player);
+  }
+  return SQUAD_ORDER_GROUPS
+    .map((group) => ({
+      ...group,
+      players: buckets[group.key].sort(compareSquadPlayers)
+    }))
+    .filter((group) => group.players.length > 0);
+}
+
 function PlayerRoleIcons({ player }) {
   if (!player) return null;
   const isBatCapable = player.role === 'Batsman' || player.role === 'Wicketkeeper' || player.role === 'All-Rounder';
@@ -1550,9 +1592,12 @@ function AuctionGameInner() {
                     <label className="ag-label">{label}</label>
                     <select value={rolesDraft[key]} onChange={(e) => setRolesDraft((r) => ({ ...r, [key]: e.target.value }))}>
                       <option value="">-- Choose {label.split(' ')[0]} --</option>
-                      {me.squad.map((sp) => (
-                        <option key={sp.id} value={sp.id}>{sp.isOverseas ? '✈️ ' : ''}{sp.name} ({sp.role} • {sp.country})</option>
-                      ))}
+                      {[...me.squad].sort(compareSquadPlayers).map((sp) => {
+                        const badge = SQUAD_ORDER_GROUPS.find((g) => g.key === getSquadOrderKey(sp))?.badge || 'MID';
+                        return (
+                          <option key={sp.id} value={sp.id}>[{badge}] {sp.isOverseas ? '✈️ ' : ''}{sp.name} ({sp.role} • {sp.country})</option>
+                        );
+                      })}
                     </select>
                     <div className="ag-muted-xs" style={{ marginTop: 6 }}>{hint}</div>
                   </div>
@@ -1605,11 +1650,10 @@ function AuctionGameInner() {
         }, null);
 
         const orderPlayingXII = (squad = [], roles = {}) => {
-          const posRank = { 'Top Order': 1, 'Middle Order': 2, 'Lower Order': 3 };
           const impId = roles?.impactPlayerId || '';
           const playingXI = squad
             .filter((x) => x.id !== impId)
-            .sort((a, b) => (posRank[a.battingPosition] || 2) - (posRank[b.battingPosition] || 2));
+            .sort(compareSquadPlayers);
           const impact = squad.find((x) => x.id === impId) || null;
           return { playingXI, impact };
         };
@@ -1804,6 +1848,8 @@ function AuctionGameInner() {
                             {playingXI.map((pl, idx) => {
                               const isC = fullTeam?.roles?.captainId === pl.id;
                               const isWK = fullTeam?.roles?.wicketkeeperId === pl.id;
+                              const orderKey = getSquadOrderKey(pl);
+                              const orderBadge = SQUAD_ORDER_GROUPS.find((g) => g.key === orderKey)?.badge || 'MID';
                               return (
                                 <button
                                   key={pl.id}
@@ -1812,6 +1858,7 @@ function AuctionGameInner() {
                                   onClick={() => setInspectedPlayer(pl)}
                                 >
                                   <span className="ag-xi-slot">{idx + 1}</span>
+                                  <span className={`ag-pos-badge is-${orderKey}`}>{orderBadge}</span>
                                   <span className="ag-xi-name">{pl.name}</span>
                                   {isC && <span className="ag-xi-badge c">C</span>}
                                   {isWK && <span className="ag-xi-badge wk">WK</span>}
@@ -1905,18 +1952,35 @@ function AuctionGameInner() {
             {modalTeam.squad.length === 0 ? (
               <p className="ag-muted">No players bought yet.</p>
             ) : (
-              modalTeam.squad.map((sp) => (
-                <div key={sp.id} className="ag-squad-row" style={{ marginBottom: 6 }}>
-                  <span className="ag-squad-name-wrap">
-                    <PlayerRoleIcons player={sp} />
-                    <span className="ag-squad-name-txt">{sp.name}</span>
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ color: '#fbbf24' }}>{formatINR(sp.boughtPrice)}</strong>
-                    <button type="button" className="ag-plus-btn" onClick={() => setInspectedPlayer(sp)}>+</button>
+              <div className="ag-roster-groups">
+                {groupSquadByOrder(modalTeam.squad).map((group) => (
+                  <div key={group.key} className="ag-roster-group">
+                    <div className={`ag-roster-sec-hdr is-${group.key}`}>
+                      <span>{group.title} ({group.players.length})</span>
+                    </div>
+                    {group.players.map((sp) => {
+                      const st = liveStatsMap[sp.id]?.stats || sp.stats;
+                      const statText = group.key === 'bowl'
+                        ? (st?.economy ? `${Number(st.economy).toFixed(2)} EC` : '')
+                        : (st?.strikeRate ? `${Number(st.strikeRate).toFixed(1).replace(/\.0$/, '')} SR` : '');
+                      return (
+                        <div key={sp.id} className="ag-squad-row">
+                          <span className="ag-squad-name-wrap">
+                            <span className={`ag-pos-badge is-${group.key}`}>{group.badge}</span>
+                            <PlayerRoleIcons player={sp} />
+                            <span className="ag-squad-name-txt">{sp.name}</span>
+                          </span>
+                          <div className="ag-squad-row-right">
+                            {statText && <span className="ag-squad-stat">{statText}</span>}
+                            <strong className="ag-squad-price">{formatINR(sp.boughtPrice)}</strong>
+                            <button type="button" className="ag-plus-btn" onClick={() => setInspectedPlayer(sp)}>+</button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </div>
         </div>
