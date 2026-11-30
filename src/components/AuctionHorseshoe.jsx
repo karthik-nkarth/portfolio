@@ -1,27 +1,4 @@
-import { memo, useMemo, useState } from 'react';
-
-const W = 1600;
-const H = 820;
-const CX = 800;
-const CY = 585;
-const RX_IN = 560;
-const RY_IN = 385;
-const RX_OUT = 755;
-const RY_OUT = 495;
-
-function pt(rx, ry, deg) {
-  const rad = (deg * Math.PI) / 180;
-  return [CX + rx * Math.cos(rad), CY + ry * Math.sin(rad)];
-}
-
-function wedgePath(a1, a2) {
-  const [ox1, oy1] = pt(RX_OUT, RY_OUT, a1);
-  const [ox2, oy2] = pt(RX_OUT, RY_OUT, a2);
-  const [ix2, iy2] = pt(RX_IN, RY_IN, a2);
-  const [ix1, iy1] = pt(RX_IN, RY_IN, a1);
-  const large = Math.abs(a2 - a1) > 180 ? 1 : 0;
-  return `M ${ox1.toFixed(1)} ${oy1.toFixed(1)} A ${RX_OUT} ${RY_OUT} 0 ${large} 1 ${ox2.toFixed(1)} ${oy2.toFixed(1)} L ${ix2.toFixed(1)} ${iy2.toFixed(1)} A ${RX_IN} ${RY_IN} 0 ${large} 0 ${ix1.toFixed(1)} ${iy1.toFixed(1)} Z`;
-}
+import { memo } from 'react';
 
 function formatCompactINR(n) {
   const v = Number(n || 0);
@@ -32,172 +9,87 @@ function formatCompactINR(n) {
   return `₹${v}`;
 }
 
-export const HorseshoeArenaBackdrop = memo(function HorseshoeArenaBackdrop({
+export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
   teams,
+  side,
   myTeamId,
   highestBidderId,
   selectedTeamId,
   isOverseasLot,
+  totalActiveCount,
   onSelectTeam
 }) {
-  const [hoveredId, setHoveredId] = useState(null);
+  if (!teams || teams.length === 0) return null;
 
-  const layout = useMemo(() => {
-    const active = teams.filter((t) => !t.quit);
-    const n = active.length;
-    if (n === 0) return [];
-    const totalSpan = n === 1 ? 48 : n === 2 ? 84 : Math.min(228, n * 30);
-    const startDeg = 270 - totalSpan / 2;
-    const stepDeg = totalSpan / n;
-
-    return active.map((t, i) => {
-      const gap = n === 1 ? 0 : 0.55;
-      const a1 = startDeg + i * stepDeg + gap;
-      const a2 = startDeg + (i + 1) * stepDeg - gap;
-      const mid = (a1 + a2) / 2;
-      const rad = (mid * Math.PI) / 180;
-      const [chX, chY] = pt(RX_OUT + 28, RY_OUT + 26, mid);
-      const normalAngle = (Math.atan2(Math.sin(rad) / RY_OUT, Math.cos(rad) / RX_OUT) * 180) / Math.PI;
-      const chairRot = normalAngle + 90;
-      const [mX, mY] = pt((RX_IN + RX_OUT) / 2, (RY_IN + RY_OUT) / 2, mid);
-      const [pX, pY] = pt(RX_OUT + 70, RY_OUT + 62, mid);
-
-      return {
-        team: t,
-        d: wedgePath(a1, a2),
-        chX,
-        chY,
-        chairRot,
-        labelLeftPct: (mX / W) * 100,
-        labelTopPct: (mY / H) * 100,
-        paddleLeftPct: (pX / W) * 100,
-        paddleTopPct: (pY / H) * 100,
-        paddleTilt: Math.max(-14, Math.min(14, (mid - 270) * 0.14))
-      };
-    });
-  }, [teams]);
+  const isCompact = totalActiveCount > 8;
 
   return (
-    <>
-      <svg viewBox={`0 0 ${W} ${H}`} className="ag-horseshoe-svg" aria-hidden="true">
-        <defs>
-          <radialGradient id="agStageGlow" cx="50%" cy="60%" r="52%">
-            <stop offset="0%" stopColor="#1e3a8a" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="#060b16" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="agLeadWedge" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#fde047" />
-            <stop offset="55%" stopColor="#eab308" />
-            <stop offset="100%" stopColor="#b45309" />
-          </linearGradient>
-          <linearGradient id="agDarkWedge" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#1b2640" />
-            <stop offset="100%" stopColor="#0f172a" />
-          </linearGradient>
-          <linearGradient id="agSkipWedge" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#261724" />
-            <stop offset="100%" stopColor="#11131f" />
-          </linearGradient>
-        </defs>
-        <ellipse cx={CX} cy={CY - 35} rx="650" ry="370" fill="url(#agStageGlow)" />
-        {layout.map(({ team, d, chX, chY, chairRot }) => {
-          const isLead = team.id === highestBidderId;
-          const isSel = team.id === selectedTeamId || team.id === hoveredId;
-          const fillUrl = isLead
-            ? 'url(#agLeadWedge)'
-            : team.skippedCurrent
-            ? 'url(#agSkipWedge)'
-            : 'url(#agDarkWedge)';
-          const stroke = isSel
-            ? '#38bdf8'
-            : isLead
-            ? '#fef08a'
-            : team.skippedCurrent
-            ? 'rgba(239, 68, 68, 0.45)'
-            : '#334155';
-          const strokeWidth = isSel ? 3.2 : isLead ? 2.8 : 1.8;
+    <div className={`ag-pods-col is-${side} ${isCompact ? 'is-compact' : ''}`}>
+      {teams.map((t) => {
+        const isLead = t.id === highestBidderId;
+        const isMe = t.id === myTeamId;
+        const isSel = t.id === selectedTeamId;
+        const isSkip = Boolean(t.skippedCurrent && !isLead);
 
-          return (
-            <g key={team.id}>
-              <g
-                transform={`translate(${chX.toFixed(1)}, ${chY.toFixed(1)}) rotate(${chairRot.toFixed(1)}) scale(1.25)`}
-                opacity={team.skippedCurrent ? '0.52' : '0.96'}
-              >
-                <rect x="-24" y="-14" width="48" height="16" rx="7" fill="#182238" stroke="#334155" strokeWidth="1.4" />
-                <rect x="-28" y="-4" width="8" height="16" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
-                <rect x="20" y="-4" width="8" height="16" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
-                <rect x="-20" y="0" width="40" height="16" rx="6" fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
-              </g>
-              <path
-                d={d}
-                fill={fillUrl}
-                stroke={stroke}
-                strokeWidth={strokeWidth}
-                style={{ cursor: 'pointer', opacity: team.skippedCurrent && !isLead ? 0.72 : 1 }}
-                onMouseEnter={() => setHoveredId(team.id)}
-                onMouseLeave={() => setHoveredId(null)}
-                onClick={() => onSelectTeam(team.id)}
-              />
-            </g>
-          );
-        })}
-      </svg>
-
-      {/* Multi-line wrapped team labels centered over every curved wedge */}
-      <div className="ag-wedge-labels-layer">
-        {layout.map(({ team, labelLeftPct, labelTopPct }) => {
-          const isLead = team.id === highestBidderId;
-          const isMe = team.id === myTeamId;
-          return (
-            <button
-              key={team.id}
-              type="button"
-              className={`ag-wedge-label-btn ${isLead ? 'is-lead' : ''} ${team.skippedCurrent ? 'is-skip' : ''}`}
-              style={{ left: `${labelLeftPct.toFixed(2)}%`, top: `${labelTopPct.toFixed(2)}%` }}
-              title={`${team.name}${isMe ? ' (You)' : ''} • ₹${Number(team.purse || 0).toLocaleString('en-IN')} • ${team.squadCount}/12 • OS ${team.overseasCount}/4`}
-              onMouseEnter={() => setHoveredId(team.id)}
-              onMouseLeave={() => setHoveredId(null)}
-              onClick={() => onSelectTeam(team.id)}
+        return (
+          <div key={t.id} className={`ag-pod-wrap is-${side}`}>
+            {/* Individual top-down swivel chair tucked behind the round table facing center */}
+            <svg
+              viewBox="0 0 46 56"
+              className={`ag-pod-chair is-${side} ${isSkip ? 'is-skip' : ''}`}
+              aria-hidden="true"
             >
-              <div className="ag-wedge-meta">
-                <span className="ag-wedge-dot" style={{ background: team.theme?.color || '#38bdf8' }} />
-                <span className="ag-wedge-purse">{formatCompactINR(team.purse)}</span>
-                <span className="ag-wedge-count">{team.squadCount}/12</span>
+              {side === 'left' ? (
+                <>
+                  <rect x="4" y="8" width="14" height="40" rx="7" fill="#182238" stroke="#334155" strokeWidth="1.5" />
+                  <rect x="12" y="4" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
+                  <rect x="12" y="45" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
+                  <rect x="16" y="11" width="16" height="34" rx="6" fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
+                </>
+              ) : (
+                <>
+                  <rect x="28" y="8" width="14" height="40" rx="7" fill="#182238" stroke="#334155" strokeWidth="1.5" />
+                  <rect x="18" y="4" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
+                  <rect x="18" y="45" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
+                  <rect x="14" y="11" width="16" height="34" rx="6" fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
+                </>
+              )}
+            </svg>
+
+            {/* Small individual round circular table */}
+            <button
+              type="button"
+              className={`ag-round-pod ${isLead ? 'is-lead' : ''} ${isSel ? 'is-sel' : ''} ${isSkip ? 'is-skip' : ''}`}
+              onClick={() => onSelectTeam(t.id)}
+              title={`${t.name}${isMe ? ' (You)' : ''} • ₹${Number(t.purse || 0).toLocaleString('en-IN')} • ${t.squadCount}/12 • OS ${t.overseasCount}/4`}
+            >
+              {t.currentLotStep ? (
+                <span
+                  key={`${t.id}-${t.currentLotBidSeq || 0}`}
+                  className={`ag-pod-paddle ${isLead ? 'is-lead' : 'is-old'}`}
+                >
+                  +₹{Number(t.currentLotStep).toLocaleString('en-IN')}
+                </span>
+              ) : null}
+
+              <span className="ag-pod-inner-ring" aria-hidden="true" />
+              <div className="ag-pod-top">
+                <span className="ag-pod-dot" style={{ background: t.theme?.color || '#38bdf8' }} />
+                <span className="ag-pod-purse">{formatCompactINR(t.purse)}</span>
               </div>
-              <div className="ag-wedge-name">
-                {team.name}{isMe ? ' ★' : ''}
+              <div className="ag-pod-name">
+                {t.name}{isMe ? ' ★' : ''}
               </div>
-              {team.skippedCurrent && !isLead && (
-                <div className="ag-wedge-skip-tag">
-                  {isOverseasLot && team.overseasCount >= 4 ? 'OS FULL' : 'SKIP'}
-                </div>
+              {isSkip ? (
+                <span className="ag-pod-skip-pill">{isOverseasLot && t.overseasCount >= 4 ? 'OS FULL' : 'SKIP'}</span>
+              ) : (
+                <span className="ag-pod-cnt">{t.squadCount}/12</span>
               )}
             </button>
-          );
-        })}
-      </div>
-
-      {/* Raised Bidding Paddles popping above active bidder chairs */}
-      <div className="ag-paddles-layer">
-        {layout.map(({ team, paddleLeftPct, paddleTopPct, paddleTilt }) => {
-          if (!team.currentLotStep) return null;
-          const isLead = team.id === highestBidderId;
-          return (
-            <div
-              key={`${team.id}-${team.currentLotBidSeq || 0}`}
-              className={`ag-paddle-badge ${isLead ? 'is-lead' : 'is-old'}`}
-              style={{
-                left: `${paddleLeftPct.toFixed(2)}%`,
-                top: `${paddleTopPct.toFixed(2)}%`,
-                '--paddle-rot': `${paddleTilt.toFixed(1)}deg`
-              }}
-            >
-              +₹{Number(team.currentLotStep).toLocaleString('en-IN')}
-            </div>
-          );
-        })}
-      </div>
-    </>
+          </div>
+        );
+      })}
+    </div>
   );
 });
 

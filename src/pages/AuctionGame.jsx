@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CollectorTriviaCard, HorseshoeArenaBackdrop, MobileTeamsBench } from '../components/AuctionHorseshoe';
+import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
 import './AuctionGame.css';
 
 const APP_VERSION = 'v1.20';
@@ -1329,19 +1329,28 @@ function AuctionGameInner() {
             />
           </div>
 
-          {/* Desktop Curved Broadcast Horseshoe Arena */}
-          <div className="ag-horseshoe-stage">
-            <div className="ag-arena-canvas">
-              <HorseshoeArenaBackdrop
-                teams={displayTeams}
-                myTeamId={teamId}
-                highestBidderId={displayHighestBidderId}
-                selectedTeamId={modalTeamId}
-                isOverseasLot={Boolean(p.isOverseas)}
-                onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
-              />
+          {/* Desktop 3-Column Arena: Left Round Pods | Large Center Player & Trivia Cards | Right Round Pods */}
+          {(() => {
+            const activePods = displayTeams.filter((t) => !t.quit);
+            const splitIdx = Math.ceil(activePods.length / 2);
+            const leftPods = activePods.slice(0, splitIdx);
+            const rightPods = activePods.slice(splitIdx);
+            const toggleTeam = (id) => setModalTeamId((prev) => (prev === id ? null : id));
 
-              <div className="ag-center-duo">
+            return (
+              <div className="ag-horseshoe-stage">
+                <RoundTablePodsColumn
+                  teams={leftPods}
+                  side="left"
+                  myTeamId={teamId}
+                  highestBidderId={displayHighestBidderId}
+                  selectedTeamId={modalTeamId}
+                  isOverseasLot={Boolean(p.isOverseas)}
+                  totalActiveCount={activePods.length}
+                  onSelectTeam={toggleTeam}
+                />
+
+                <div className="ag-center-duo">
               <div className={`ag-card ag-game-card ${isBigLotSale ? 'is-mega-card' : ''}`}>
                 {lotOutcome && (
                   <div className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
@@ -1488,14 +1497,22 @@ function AuctionGameInner() {
                 )}
               </div>
 
-              <CollectorTriviaCard key={`spot-${p.id}`} player={p} />
-            </div>
+                  <CollectorTriviaCard key={`spot-${p.id}`} player={p} />
+                </div>
 
-            <div className="ag-table-hint">
-              Tap any seat around the table to open only that player&apos;s team
-            </div>
-            </div>
-          </div>
+                <RoundTablePodsColumn
+                  teams={rightPods}
+                  side="right"
+                  myTeamId={teamId}
+                  highestBidderId={displayHighestBidderId}
+                  selectedTeamId={modalTeamId}
+                  isOverseasLot={Boolean(p.isOverseas)}
+                  totalActiveCount={activePods.length}
+                  onSelectTeam={toggleTeam}
+                />
+              </div>
+            );
+          })()}
         </section>
       )}
 
