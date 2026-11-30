@@ -1,13 +1,13 @@
 import { memo, useMemo, useState } from 'react';
 
-const W = 1160;
-const H = 675;
-const CX = 580;
-const CY = 468;
-const RX_IN = 406;
-const RY_IN = 242;
-const RX_OUT = 524;
-const RY_OUT = 346;
+const W = 1600;
+const H = 820;
+const CX = 800;
+const CY = 585;
+const RX_IN = 560;
+const RY_IN = 385;
+const RX_OUT = 755;
+const RY_OUT = 495;
 
 function pt(rx, ry, deg) {
   const rad = (deg * Math.PI) / 180;
@@ -56,11 +56,11 @@ export const HorseshoeArenaBackdrop = memo(function HorseshoeArenaBackdrop({
       const a2 = startDeg + (i + 1) * stepDeg - gap;
       const mid = (a1 + a2) / 2;
       const rad = (mid * Math.PI) / 180;
-      const [chX, chY] = pt(RX_OUT + 22, RY_OUT + 22, mid);
+      const [chX, chY] = pt(RX_OUT + 28, RY_OUT + 26, mid);
       const normalAngle = (Math.atan2(Math.sin(rad) / RY_OUT, Math.cos(rad) / RX_OUT) * 180) / Math.PI;
       const chairRot = normalAngle + 90;
       const [mX, mY] = pt((RX_IN + RX_OUT) / 2, (RY_IN + RY_OUT) / 2, mid);
-      const [pX, pY] = pt(RX_OUT + 60, RY_OUT + 54, mid);
+      const [pX, pY] = pt(RX_OUT + 70, RY_OUT + 62, mid);
 
       return {
         team: t,
@@ -99,7 +99,7 @@ export const HorseshoeArenaBackdrop = memo(function HorseshoeArenaBackdrop({
             <stop offset="100%" stopColor="#11131f" />
           </linearGradient>
         </defs>
-        <ellipse cx={CX} cy={CY - 30} rx="460" ry="260" fill="url(#agStageGlow)" />
+        <ellipse cx={CX} cy={CY - 35} rx="650" ry="370" fill="url(#agStageGlow)" />
         {layout.map(({ team, d, chX, chY, chairRot }) => {
           const isLead = team.id === highestBidderId;
           const isSel = team.id === selectedTeamId || team.id === hoveredId;
@@ -115,12 +115,12 @@ export const HorseshoeArenaBackdrop = memo(function HorseshoeArenaBackdrop({
             : team.skippedCurrent
             ? 'rgba(239, 68, 68, 0.45)'
             : '#334155';
-          const strokeWidth = isSel ? 2.8 : isLead ? 2.4 : 1.4;
+          const strokeWidth = isSel ? 3.2 : isLead ? 2.8 : 1.8;
 
           return (
             <g key={team.id}>
               <g
-                transform={`translate(${chX.toFixed(1)}, ${chY.toFixed(1)}) rotate(${chairRot.toFixed(1)})`}
+                transform={`translate(${chX.toFixed(1)}, ${chY.toFixed(1)}) rotate(${chairRot.toFixed(1)}) scale(1.25)`}
                 opacity={team.skippedCurrent ? '0.52' : '0.96'}
               >
                 <rect x="-24" y="-14" width="48" height="16" rx="7" fill="#182238" stroke="#334155" strokeWidth="1.4" />

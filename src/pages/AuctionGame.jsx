@@ -1331,16 +1331,17 @@ function AuctionGameInner() {
 
           {/* Desktop Curved Broadcast Horseshoe Arena */}
           <div className="ag-horseshoe-stage">
-            <HorseshoeArenaBackdrop
-              teams={displayTeams}
-              myTeamId={teamId}
-              highestBidderId={displayHighestBidderId}
-              selectedTeamId={modalTeamId}
-              isOverseasLot={Boolean(p.isOverseas)}
-              onSelectTeam={(id) => setModalTeamId(id)}
-            />
+            <div className="ag-arena-canvas">
+              <HorseshoeArenaBackdrop
+                teams={displayTeams}
+                myTeamId={teamId}
+                highestBidderId={displayHighestBidderId}
+                selectedTeamId={modalTeamId}
+                isOverseasLot={Boolean(p.isOverseas)}
+                onSelectTeam={(id) => setModalTeamId(id)}
+              />
 
-            <div className="ag-center-duo">
+              <div className="ag-center-duo">
               <div className={`ag-card ag-game-card ${isBigLotSale ? 'is-mega-card' : ''}`}>
                 {lotOutcome && (
                   <div className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
@@ -1492,6 +1493,7 @@ function AuctionGameInner() {
 
             <div className="ag-table-hint">
               Tap any seat around the table to open only that player&apos;s team
+            </div>
             </div>
           </div>
         </section>
