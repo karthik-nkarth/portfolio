@@ -234,9 +234,21 @@ function assignBattingSlots(battingContributors) {
     return r >= 82 ? 0.68 : 0.58;
   };
 
+  const clamp = (min, max, val) => Math.max(min, Math.min(max, val));
+
   const effScore = (p, zone) => {
     const key = zone === 'Top Order' ? 'topOrder' : zone === 'Middle Order' ? 'middleOrder' : 'lowerOrder';
-    return Math.round((p.ratings?.[key] || 0) * fitFactor(p, zone));
+    const baseRating = p.ratings?.[key] || 0;
+    const sr = Number(p.stats?.strikeRate || 0);
+    let blended = baseRating;
+    if (zone === 'Top Order') {
+      const srScore = sr > 0 ? clamp(10, 100, 55 + (sr - 130) * 0.78) : 10;
+      blended = baseRating * 0.68 + srScore * 0.32;
+    } else if (zone === 'Lower Order') {
+      const srScore = sr > 0 ? clamp(10, 100, 62 + (sr - 138) * 0.85) : 10;
+      blended = baseRating * 0.65 + srScore * 0.35;
+    }
+    return Math.round(blended * fitFactor(p, zone));
   };
 
   const usedIds = new Set();
@@ -294,9 +306,9 @@ function assignBattingSlots(battingContributors) {
   const lowEvalPool = lowHitters.length > 0 ? lowHitters : lowSlots.slice(0, 2);
   const lowAvgSR = avgField(lowEvalPool, (p) => Number(p.stats?.strikeRate || 0));
 
-  const topSRAdj = (topAvgSR >= 150 ? 4 : topAvgSR >= 140 ? 2 : topAvgSR < 130 ? -4 : 0) + (topAvgBatAvg >= 36 ? 2 : topAvgBatAvg < 27 ? -3 : 0);
+  const topSRAdj = Math.round(clamp(-8, 4, (topAvgSR - 146) * 0.14)) + (topAvgBatAvg >= 38 ? 1 : topAvgBatAvg < 26 ? -2 : 0);
   const midSRAdj = (midAvgSR >= 146 ? 3 : midAvgSR >= 138 ? 1 : midAvgSR < 128 ? -4 : 0) + (midAvgBatAvg >= 32 ? 2 : midAvgBatAvg < 23 ? -3 : 0);
-  const lowSRAdj = lowAvgSR >= 158 ? 5 : lowAvgSR >= 144 ? 2 : lowAvgSR < 132 ? -4 : 0;
+  const lowSRAdj = Math.round(clamp(-8, 8, (lowAvgSR - 142) * 0.22));
 
   return {
     topRatings: topSlots.map((p) => effScore(p, 'Top Order')),
@@ -516,7 +528,7 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   };
 }
 
-function scoreSingleTeam(team) {
+export function scoreSingleTeam(team) {
   const squad = (team.squad || []).map(hydrateSquadEntry).filter(Boolean);
   if (team.quit || squad.length < MAX_SQUAD_SIZE) {
     return {
@@ -648,7 +660,7 @@ function scoreSingleTeam(team) {
     impactUsageNote = `2-Innings All-Round Impact (${impactPl.name}) lifted batting, bowling overs, & on-field agility`;
   } else if (impIsPureBatSub) {
     const redundantTopPen = impactPl.battingPosition === 'Top Order' && xiTopCount >= 3 ? -8 : 0;
-    const srEdge = impSR >= 150 ? 6 : impSR >= 140 ? 3 : impSR < 126 ? -4 : 0;
+    const srEdge = Math.round(Math.max(-5, Math.min(7, (impSR - 138) * 0.16)));
     const missingBowlPen = xiBowlCount < 5 ? -10 : 0;
     impactScoreRaw += impBatSkill * 0.4 + srEdge + redundantTopPen + missingBowlPen;
     impactUsageNote = missingBowlPen < 0
@@ -737,6 +749,8 @@ function scoreSingleTeam(team) {
       naturalTopCount: batFit.naturalTopCount,
       naturalMidCount: batFit.naturalMidCount,
       naturalLowCount: batFit.naturalLowCount,
+      topAvgSR: batFit.topAvgSR,
+      lowAvgSR: batFit.lowAvgSR,
       pushedOutOfPosition: batFit.pushedOutOfPosition,
       capableCount: bowlFit.capableCount,
       coveredOvers: bowlFit.coveredOvers,
@@ -824,6 +838,10 @@ function buildPostMortem(entry, winner, criteriaLabels) {
     } else {
       reasonDetail = `Impact Sub choice ${impName} (${primary.mine}) had lower X-factor impact than ${winner.teamName}'s sub; reserving a versatile high-impact finisher/bowler for 12th man helps.`;
     }
+  } else if (primary?.key === 'topOrderBatting') {
+    reasonDetail = `Top-order firepower lagged (unit avg ${diag.topAvgSR || '-'} SR) against ${winner.teamName}; explosive high-strike-rate openers earn major extra points.`;
+  } else if (primary?.key === 'lowerOrderBatting' && pushedList.length === 0) {
+    reasonDetail = `Lower-order finishing strike rate (unit avg ${diag.lowAvgSR || '-'} SR) trailed ${winner.teamName}; drafting faster finishers boosts finishing points sharply.`;
   } else if ((primary?.key === 'middleOrderBatting' || primary?.key === 'lowerOrderBatting' || primary?.key === 'overallBalance') && pushedList.length > 0) {
     const sample = pushedList.slice(0, 2).map((x) => `${x.name} (${x.natural} forced into ${x.forcedInto})`).join(', ');
     reasonDetail = `${diag.naturalTopCount >= 4 ? `Overloaded Top Order (${diag.naturalTopCount} openers/top-order picks) pushed ` : ''}${sample} out of position, damaging batting effectiveness; drafting dedicated ${primary.key === 'lowerOrderBatting' ? 'finishers' : 'middle-order batsmen'} fixes this.`;
