@@ -286,14 +286,41 @@
 }
 
 .ag-pod-chair {
-  width: clamp(32px, 4.2dvh, 44px);
-  height: clamp(40px, 5.2dvh, 54px);
+  width: clamp(50px, 6.2dvh, 66px);
+  height: clamp(54px, 6.7dvh, 72px);
   flex-shrink: 0;
+  overflow: visible;
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
   transition: opacity 0.2s ease;
 }
-.ag-pod-chair.is-left { margin-right: -12px; }
-.ag-pod-chair.is-right { margin-left: -12px; }
-.ag-pod-chair.is-skip { opacity: 0.45; }
+.ag-pods-col.is-compact .ag-pod-chair {
+  width: clamp(42px, 5.2dvh, 54px);
+  height: clamp(46px, 5.6dvh, 58px);
+}
+.ag-pod-chair.is-left { margin-right: -13px; }
+.ag-pod-chair.is-right { margin-left: -13px; }
+.ag-pod-chair.is-skip { opacity: 0.42; }
+
+@keyframes agPersonRaisePaddle {
+  0% { transform: rotate(28deg) scale(0.92); }
+  58% { transform: rotate(-9deg) scale(1.08); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.ag-person-arm {
+  transform-origin: 0 0;
+  transition: transform 0.26s ease, opacity 0.22s ease;
+}
+.ag-person-arm.is-lead {
+  animation: agPersonRaisePaddle 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.72));
+}
+.ag-person-arm.is-bid {
+  animation: agPersonRaisePaddle 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 0.78;
+}
 
 .ag-round-pod {
   position: relative;

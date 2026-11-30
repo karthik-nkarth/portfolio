@@ -30,30 +30,94 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
         const isMe = t.id === myTeamId;
         const isSel = t.id === selectedTeamId;
         const isSkip = Boolean(t.skippedCurrent && !isLead);
+        const teamColor = t.theme?.color || '#38bdf8';
+        const bidSeq = t.currentLotBidSeq || 0;
+        const hasBid = Boolean(t.currentLotStep || bidSeq > 0);
 
         return (
           <div key={t.id} className={`ag-pod-wrap is-${side}`}>
-            {/* Individual top-down swivel chair tucked behind the round table facing center */}
+            {/* Executive chair + seated bidder wearing matching team-colored cap raising paddle on bid */}
             <svg
-              viewBox="0 0 46 56"
-              className={`ag-pod-chair is-${side} ${isSkip ? 'is-skip' : ''}`}
+              viewBox="0 -8 76 82"
+              className={`ag-pod-chair is-${side} ${isSkip ? 'is-skip' : ''} ${isLead ? 'is-lead' : ''}`}
               aria-hidden="true"
             >
-              {side === 'left' ? (
-                <>
-                  <rect x="4" y="8" width="14" height="40" rx="7" fill="#182238" stroke="#334155" strokeWidth="1.5" />
-                  <rect x="12" y="4" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
-                  <rect x="12" y="45" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
-                  <rect x="16" y="11" width="16" height="34" rx="6" fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
-                </>
-              ) : (
-                <>
-                  <rect x="28" y="8" width="14" height="40" rx="7" fill="#182238" stroke="#334155" strokeWidth="1.5" />
-                  <rect x="18" y="4" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
-                  <rect x="18" y="45" width="16" height="7" rx="3.5" fill="#111827" stroke="#334155" strokeWidth="1.2" />
-                  <rect x="14" y="11" width="16" height="34" rx="6" fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
-                </>
-              )}
+              <g transform={side === 'right' ? 'translate(76, 0) scale(-1, 1)' : undefined}>
+                {/* Chair back, armrests & cushion */}
+                <rect x="6" y="18" width="13" height="42" rx="6.5" fill="#182238" stroke="#334155" strokeWidth="1.5" />
+                <rect x="14" y="14" width="17" height="6.5" rx="3.2" fill="#111827" stroke="#334155" strokeWidth="1.2" />
+                <rect x="14" y="57.5" width="17" height="6.5" rx="3.2" fill="#111827" stroke="#334155" strokeWidth="1.2" />
+                <rect x="17" y="20" width="18" height="38" rx="6" fill="#0f172a" stroke="#1e293b" strokeWidth="1.2" />
+
+                {/* Seated bidder torso & shoulders */}
+                <path
+                  d="M21 23 C17 31 17 47 21 55 L35 53 C38 45 38 33 35 25 Z"
+                  fill="#1e293b"
+                  stroke={teamColor}
+                  strokeOpacity="0.7"
+                  strokeWidth="1.3"
+                />
+                <path d="M27 25 L34 31 L34 47 L27 53" fill="none" stroke="#334155" strokeWidth="1.2" strokeLinecap="round" />
+
+                {/* Resting arm (lower side) */}
+                <path d="M31 50 Q38 52 42 49" fill="none" stroke="#1e293b" strokeWidth="4.8" strokeLinecap="round" />
+                <circle cx="42.5" cy="48.5" r="2.2" fill="#eab696" />
+
+                {/* Bidding arm + physical auction paddle pivoted cleanly at shoulder (31, 27) */}
+                {hasBid ? (
+                  <g transform="translate(31, 27)">
+                    <g
+                      key={`arm-${bidSeq}`}
+                      className={`ag-person-arm ${isLead ? 'is-lead' : 'is-bid'}`}
+                    >
+                      <path d="M0 0 Q8 -10 14 -19" fill="none" stroke="#1e293b" strokeWidth="5.2" strokeLinecap="round" />
+                      <path d="M0 0 Q8 -10 14 -19" fill="none" stroke={teamColor} strokeOpacity="0.6" strokeWidth="1.2" strokeLinecap="round" />
+                      <circle cx="14" cy="-19" r="2.5" fill="#eab696" />
+                      <line x1="14" y1="-19" x2="18.5" y2="-28" stroke="#d97706" strokeWidth="2.1" strokeLinecap="round" />
+                      <circle
+                        cx="19.5"
+                        cy="-29.5"
+                        r="6"
+                        fill={isLead ? '#fde047' : teamColor}
+                        stroke={isLead ? '#fef9c3' : '#f8fafc'}
+                        strokeWidth="1.3"
+                      />
+                      <circle cx="19.5" cy="-29.5" r="2.3" fill={isLead ? '#b45309' : '#0f172a'} fillOpacity="0.35" />
+                    </g>
+                  </g>
+                ) : (
+                  <g transform="translate(31, 27)">
+                    <g className="ag-person-arm is-rest">
+                      <path d="M0 0 Q8 -3 12 0.5" fill="none" stroke="#1e293b" strokeWidth="4.8" strokeLinecap="round" />
+                      <circle cx="12.5" cy="0.5" r="2.2" fill="#eab696" />
+                    </g>
+                  </g>
+                )}
+
+                {/* Head + matching team-colored baseball cap facing the table */}
+                <circle cx="29" cy="39" r="8.6" fill="#eab696" stroke="#0f172a" strokeWidth="1.2" />
+                <path
+                  d="M20 39 A9.2 9.2 0 1 1 35.5 31.8 L35.5 46.2 A9.2 9.2 0 0 1 20 39 Z"
+                  fill={teamColor}
+                  stroke="#0f172a"
+                  strokeWidth="1"
+                />
+                {/* Cap visor brim pointing toward the table */}
+                <path
+                  d="M34.5 31.5 C43.5 33.5 43.5 44.5 34.5 46.5 Q37.5 39 34.5 31.5 Z"
+                  fill={teamColor}
+                />
+                <path
+                  d="M34.5 31.5 C43.5 33.5 43.5 44.5 34.5 46.5 Q37.5 39 34.5 31.5 Z"
+                  fill="#090d16"
+                  fillOpacity="0.28"
+                  stroke="#0f172a"
+                  strokeWidth="0.9"
+                />
+                {/* Cap seams & top button */}
+                <path d="M20.5 39 L35 39 M24 31.5 L30.5 39 L24 46.5" fill="none" stroke="#0f172a" strokeOpacity="0.25" strokeWidth="0.9" />
+                <circle cx="27.5" cy="39" r="1.5" fill="#f8fafc" fillOpacity="0.82" />
+              </g>
             </svg>
 
             {/* Small individual round circular table */}
