@@ -1078,6 +1078,41 @@
   background: #090d16; border: 1px solid rgba(251, 191, 36, 0.45); flex-shrink: 0;
 }
 
+.ag-chem-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.16);
+}
+.ag-chem-hdr {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #cbd5e1;
+  letter-spacing: 0.03em;
+}
+.ag-chem-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.ag-chem-pill.is-bonus {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #6ee7b7;
+}
+.ag-chem-pill.is-fine {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
 .ag-xi-panel { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
 .ag-xi-grid { display: flex; flex-wrap: wrap; gap: 7px; }
 .ag-xi-chip {

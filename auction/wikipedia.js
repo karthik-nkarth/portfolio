@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { fetchHallOfFamePlayer } from './halloffame.js';
 
-const CACHE_DIR = path.join(os.tmpdir(), 'ipl-official-headshots-v3');
+const CACHE_DIR = path.join(os.tmpdir(), 'ipl-official-headshots-v4');
 const memoryCache = new Map();
 const inFlight = new Map();
 
@@ -72,14 +72,14 @@ function toSlug(s) {
     .replace(/^-+|-+$/g, '');
 }
 
-async function fetchWithTimeout(url, timeoutMs = 4200) {
+async function fetchWithTimeout(url, timeoutMs = 4200, customUA = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': customUA || 'IPLPrimeAuction/1.2 (https://knaray.com)',
         Accept: 'application/json,image/*,text/html,*/*'
       }
     });
@@ -88,13 +88,13 @@ async function fetchWithTimeout(url, timeoutMs = 4200) {
   }
 }
 
-async function downloadImage(imgUrl) {
+async function downloadImage(imgUrl, customUA = null) {
   if (!imgUrl) return null;
   const fullUrl = imgUrl.startsWith('//') ? `https:${imgUrl}` : imgUrl;
-  const res = await fetchWithTimeout(fullUrl, 4500);
+  const res = await fetchWithTimeout(fullUrl, 4500, customUA);
   if (!res.ok) return null;
   const ct = res.headers.get('content-type') || '';
-  if (!ct.startsWith('image/')) return null;
+  if (!ct.startsWith('image/') || ct.includes('svg')) return null;
   const buf = Buffer.from(await res.arrayBuffer());
   // Reject Cricbuzz/CDN blank default silhouettes (e.g. 2419-byte generic avatar)
   if (buf.length < 3200) return null;
@@ -191,11 +191,24 @@ async function tryHallOfFameHeadshot(player) {
   return downloadImage(hof.imageUrl);
 }
 
+async function tryWikipediaSummaryPhoto(player) {
+  const title = player?.wikiTitle || String(player?.name || '').trim().replace(/\s+/g, '_');
+  if (!title) return null;
+  const wikiUa = 'IPLPrimeAuction/1.2 (https://knaray.com)';
+  const res = await fetchWithTimeout(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, 4200, wikiUa);
+  if (!res.ok) return null;
+  const data = await res.json();
+  const url = data?.thumbnail?.source || data?.originalimage?.source;
+  if (!url || /\.svg(\?|$)/i.test(url)) return null;
+  return downloadImage(url, wikiUa);
+}
+
 export async function fetchPlayerFromWikipedia(player) {
   if (!player) return null;
 
   const cachedMem = memoryCache.get(player.id);
-  if (cachedMem && Date.now() - cachedMem.fetchedAt < 86400000) return cachedMem;
+  const memTtl = cachedMem?.imageBuffer ? 86400000 : 120000;
+  if (cachedMem && Date.now() - cachedMem.fetchedAt < memTtl) return cachedMem;
 
   ensureCacheDir();
   const diskImgPath = path.join(CACHE_DIR, `${player.id}.img`);
@@ -218,10 +231,11 @@ export async function fetchPlayerFromWikipedia(player) {
   const promise = (async () => {
     let img = null;
     try {
-      // Strictly fetch verified portraits from ESPNcricinfo, Cricbuzz, or IPL Hall of Fame backup
+      // Strictly fetch verified portraits from ESPNcricinfo, Cricbuzz, IPL Hall of Fame, or Wikipedia summary
       img = await tryEspnCricinfoHeadshot(player);
       if (!img) img = await tryCricbuzzHeadshot(player);
       if (!img) img = await tryHallOfFameHeadshot(player);
+      if (!img) img = await tryWikipediaSummaryPhoto(player);
     } catch {}
 
     const entry = {
@@ -232,8 +246,10 @@ export async function fetchPlayerFromWikipedia(player) {
     memoryCache.set(player.id, entry);
 
     try {
-      fs.writeFileSync(diskMetaPath, JSON.stringify({ hasImage: Boolean(entry.imageBuffer), contentType: entry.contentType, fetchedAt: entry.fetchedAt }));
-      if (entry.imageBuffer) fs.writeFileSync(diskImgPath, entry.imageBuffer);
+      if (entry.imageBuffer) {
+        fs.writeFileSync(diskMetaPath, JSON.stringify({ hasImage: true, contentType: entry.contentType, fetchedAt: entry.fetchedAt }));
+        fs.writeFileSync(diskImgPath, entry.imageBuffer);
+      }
     } catch {}
 
     return entry;

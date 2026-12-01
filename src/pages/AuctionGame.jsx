@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.21';
+const APP_VERSION = 'v1.22';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 const SQUAD_ORDER_GROUPS = [
@@ -783,7 +783,7 @@ function AuctionGameInner() {
     const nextId = state?.nextPlayerId;
     if (!nextId) return;
     const img = new Image();
-    img.src = `/api/auction/player-image/${encodeURIComponent(nextId)}?v=5`;
+    img.src = `/api/auction/player-image/${encodeURIComponent(nextId)}?v=6`;
     if (!liveStatsMap[nextId]) {
       fetch(`/api/auction/player-stats/${encodeURIComponent(nextId)}`)
         .then((r) => r.json())
@@ -1435,7 +1435,7 @@ function AuctionGameInner() {
 
                   <div className="ag-centerpiece">
                     <div className="ag-portrait">
-                      <img key={p.id} src={`/api/auction/player-image/${encodeURIComponent(p.id)}?v=5`} alt={p.name} />
+                      <img key={p.id} src={`/api/auction/player-image/${encodeURIComponent(p.id)}?v=6`} alt={p.name} />
                     </div>
                     <div className="ag-player-meta">
                       <h2 className="ag-player-name">{p.name}</h2>
@@ -1747,7 +1747,7 @@ function AuctionGameInner() {
                   >
                     <img
                       className="ag-award-thumb"
-                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=5`}
+                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=6`}
                       alt={aw.player.name}
                     />
                     <div style={{ minWidth: 0, textAlign: 'left' }}>
@@ -1830,6 +1830,21 @@ function AuctionGameInner() {
                           </button>
                         )}
                       </div>
+
+                      {Array.isArray(t.captainEffects) && t.captainEffects.length > 0 && (
+                        <div className="ag-chem-strip">
+                          <span className="ag-chem-hdr">Captain Chemistry ({t.roles?.captain?.name}):</span>
+                          {t.captainEffects.map((ef) => {
+                            const isNeg = ef.deltaTotal < 0;
+                            const tags = ef.adjustments.map((a) => `${a.pts > 0 ? '+' : ''}${a.pts} ${a.label}`).join(', ');
+                            return (
+                              <span key={ef.playerId} className={`ag-chem-pill ${isNeg ? 'is-fine' : 'is-bonus'}`} title={ef.note}>
+                                {isNeg ? '⚠' : '⚡'} {ef.playerName} ({tags})
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       {!t.isWinner && t.postMortem && (
                         <div className="ag-postmortem-box">
@@ -2012,7 +2027,7 @@ function AuctionGameInner() {
                 <div className="ag-spotlight" />
                 <div className="ag-mini-hero">
                   <div className="ag-mini-portrait">
-                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=5`} alt={inspectedPlayer.name} />
+                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=6`} alt={inspectedPlayer.name} />
                   </div>
                   <div className="ag-mini-info">
                     <h2 className="ag-mini-name">{inspectedPlayer.name}</h2>

@@ -1,5 +1,6 @@
 import { ALL_PLAYERS, buildGameAuctionPool, getLotSizeForTeamCount } from './players.js';
 import { getPlayerFunFact } from './facts.js';
+import { evaluateCaptainChemistry } from './captainChemistry.js';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
@@ -701,9 +702,22 @@ export function scoreSingleTeam(team) {
   }, 0);
   const fieldingQuality = Math.min(100, Math.round(squadFieldSum / Math.max(11, fieldingPool.length)));
 
+  const chem = evaluateCaptainChemistry(captain, squad);
+  const applyChem = (key, raw, minFloor = 10) =>
+    Math.max(minFloor, Math.min(100, raw + (chem.deltas[key] || 0)));
+
   const scores = {
-    topOrderBatting, middleOrderBatting, lowerOrderBatting, paceBowling, spinBowling,
-    lrCombination, overallBalance, captaincy, wicketkeeping, impactPlayer, fieldingQuality
+    topOrderBatting: applyChem('topOrderBatting', topOrderBatting),
+    middleOrderBatting: applyChem('middleOrderBatting', middleOrderBatting),
+    lowerOrderBatting: applyChem('lowerOrderBatting', lowerOrderBatting),
+    paceBowling: applyChem('paceBowling', paceBowling, 0),
+    spinBowling: applyChem('spinBowling', spinBowling, 0),
+    lrCombination,
+    overallBalance: applyChem('overallBalance', overallBalance, 12),
+    captaincy,
+    wicketkeeping: applyChem('wicketkeeping', wicketkeeping),
+    impactPlayer: applyChem('impactPlayer', impactPlayer, 20),
+    fieldingQuality: applyChem('fieldingQuality', fieldingQuality)
   };
 
   const totalScore = Object.values(scores).reduce((sum, val) => sum + val, 0);
@@ -722,10 +736,10 @@ export function scoreSingleTeam(team) {
   const bestImpactOpt = findBestInSquad('impact');
 
   const entries = [
-    ['Top Order', topOrderBatting], ['Middle Order', middleOrderBatting], ['Lower Order', lowerOrderBatting],
-    ['Pace Attack', paceBowling], ['Spin Attack', spinBowling],
-    ['L/R Combo', lrCombination], ['Balance', overallBalance], ['Captaincy', captaincy],
-    ['Wicketkeeping', wicketkeeping], ['Impact Sub', impactPlayer], ['Fielding', fieldingQuality]
+    ['Top Order', scores.topOrderBatting], ['Middle Order', scores.middleOrderBatting], ['Lower Order', scores.lowerOrderBatting],
+    ['Pace Attack', scores.paceBowling], ['Spin Attack', scores.spinBowling],
+    ['L/R Combo', scores.lrCombination], ['Balance', scores.overallBalance], ['Captaincy', scores.captaincy],
+    ['Wicketkeeping', scores.wicketkeeping], ['Impact Sub', scores.impactPlayer], ['Fielding', scores.fieldingQuality]
   ].sort((a, b) => b[1] - a[1]);
 
   return {
@@ -744,6 +758,7 @@ export function scoreSingleTeam(team) {
       impactPlayer: impactPl ? { id: impactPl.id, name: impactPl.name } : null
     },
     scores,
+    captainEffects: chem.effects,
     totalScore,
     averageScore,
     verdict: `Strengths: ${entries[0][0]} (${entries[0][1]}) & ${entries[1][0]} (${entries[1][1]}). Watch out: ${entries[entries.length - 1][0]} (${entries[entries.length - 1][1]}).`,
@@ -756,6 +771,7 @@ export function scoreSingleTeam(team) {
       topAvgSR: batFit.topAvgSR,
       lowAvgSR: batFit.lowAvgSR,
       pushedOutOfPosition: batFit.pushedOutOfPosition,
+      captainChemistry: chem,
       capableCount: bowlFit.capableCount,
       coveredOvers: bowlFit.coveredOvers,
       partTimerOvers: bowlFit.partTimerOvers,
@@ -873,6 +889,15 @@ function buildPostMortem(entry, winner, criteriaLabels) {
     reasonDetail = `Variation lagged (Bat LHB ${diag.lhbBatters ?? 0}/RHB ${diag.rhbBatters ?? 0}; Pace L/R: ${diag.paceHasLR ? 'Yes' : 'Missing'}, Spin L/R: ${diag.spinHasLR ? 'Yes' : 'Missing'})—balancing left-right options across batting & bowling boosts multiple metrics.`;
   } else if (primary) {
     reasonDetail = `Addressing the ${primary.label} shortfall (${primary.mine} vs ${primary.winScore}) through sharper priority bidding was the biggest swing factor.`;
+  }
+
+  const chemFines = (diag.captainChemistry?.effects || []).filter(
+    (e) => e.deltaTotal < 0 && (!primary || e.adjustments.some((a) => a.key === primary.key && a.pts < 0))
+  );
+  if (chemFines.length > 0) {
+    const capName = entry.roles?.captain?.name || 'your captain';
+    const fineNames = chemFines.slice(0, 2).map((e) => `${e.playerName} (${e.deltaTotal} pts)`).join(', ');
+    reasonDetail = `${reasonDetail ? `${reasonDetail} ` : ''}Captain chemistry fine under ${capName}: ${fineNames}.`;
   }
 
   const whyLost = `Trailed #1 by ${pointsBehind} pts overall, losing most ground in ${gapSummary || 'overall depth'}. ${reasonDetail}`.trim();
