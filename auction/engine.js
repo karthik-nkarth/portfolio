@@ -375,13 +375,21 @@ function assignBattingSlots(battingContributors) {
 const isLeftArmStyle = (p) => /left-arm|slow left/i.test(p?.bowlingStyle || '');
 const isRightArmStyle = (p) => Boolean(p?.bowlingStyle && p.bowlingStyle !== 'None' && !isLeftArmStyle(p));
 
+function isFullPaceRole(p) {
+  return p?.role === 'Bowler' || (p?.role === 'All-Rounder' && p?.bowlingType === 'Pace');
+}
+
+function isFullSpinRole(p) {
+  return p?.role === 'Bowler' || (p?.role === 'All-Rounder' && p?.bowlingType === 'Spin');
+}
+
 function isPPPacer(p) {
   return (p?.ratings?.paceBowling || 0) >= 78 &&
-    ((p?.stats?.economy || 99) <= 8.15 || (/fast/i.test(p?.bowlingStyle || '') && p?.role === 'Bowler'));
+    ((p?.stats?.economy || 99) <= 8.15 || (/fast/i.test(p?.bowlingStyle || '') && isFullPaceRole(p)));
 }
 
 function isDeathPacer(p) {
-  return (p?.role === 'Bowler' || (p?.ratings?.paceBowling || 0) >= 88) &&
+  return (isFullPaceRole(p) || (p?.ratings?.paceBowling || 0) >= 85) &&
     (((p?.ratings?.paceBowling || 0) >= 86 && (p?.stats?.economy || 99) <= 8.55) ||
       /death|yorker|slower/i.test(`${p?.primeNote || ''} ${p?.era || ''}`) ||
       ((p?.ratings?.paceBowling || 0) >= 80 && (p?.stats?.wickets || 0) >= 80 && (p?.stats?.economy || 99) <= 8.75));
@@ -476,18 +484,24 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const isLeftArm = isLeftArmStyle;
   const isRightArm = isRightArmStyle;
 
+  const qualifiesPace = (p) =>
+    (p.ratings?.paceBowling || 0) >= (p.role === 'All-Rounder' && p.bowlingType === 'Pace' ? 60 : 65);
+  const qualifiesSpin = (p) =>
+    (p.ratings?.spinBowling || 0) >= (p.role === 'All-Rounder' && p.bowlingType === 'Spin' ? 60 : 65);
+
   const pacers = paceContributors
-    .filter((p) => (p.ratings?.paceBowling || 0) >= 65)
+    .filter(qualifiesPace)
     .sort((a, b) => (b.ratings?.paceBowling || 0) - (a.ratings?.paceBowling || 0));
   const spinners = spinContributors
-    .filter((p) => (p.ratings?.spinBowling || 0) >= 65)
+    .filter(qualifiesSpin)
     .sort((a, b) => (b.ratings?.spinBowling || 0) - (a.ratings?.spinBowling || 0));
 
   // Union of bowlers across Playing XII (capable of sharing 20 overs at 4 overs max per bowler)
   const byId = new Map();
   for (const p of [...paceContributors, ...spinContributors]) {
     const best = Math.max(p.ratings?.paceBowling || 0, p.ratings?.spinBowling || 0);
-    if (best >= 62 && (!byId.has(p.id) || best > byId.get(p.id).best)) {
+    const minCap = p.role === 'All-Rounder' ? 60 : 62;
+    if (best >= minCap && (!byId.has(p.id) || best > byId.get(p.id).best)) {
       byId.set(p.id, { best, player: p });
     }
   }
@@ -682,7 +696,10 @@ export function scoreSingleTeam(team) {
   const wicketkeeping = Math.min(100, Math.round(keeper.ratings.wicketkeeping || 0));
 
   // Context-aware Impact Player valuation across 1st Innings Batting, 2nd Innings Bowling, and Fielding Usage
-  const xiBowlCount = playingXI.filter((p) => Math.max(p.ratings?.paceBowling || 0, p.ratings?.spinBowling || 0) >= 62).length;
+  const xiBowlCount = playingXI.filter((p) => {
+    const best = Math.max(p.ratings?.paceBowling || 0, p.ratings?.spinBowling || 0);
+    return best >= (p.role === 'All-Rounder' ? 60 : 62);
+  }).length;
   const xiTopCount = playingXI.filter((p) => p.battingPosition === 'Top Order' && (p.ratings?.batting || 0) >= 65).length;
   const impBestBowl = Math.max(impactPl.ratings?.paceBowling || 0, impactPl.ratings?.spinBowling || 0);
   const impBatSkill = impactPl.ratings?.batting || 0;

@@ -282,13 +282,23 @@ function pickMatchPotm(winnerEntry, squad, stadium, randFn = Math.random) {
 
   const scored = squad.map((pl) => {
     const r = pl.ratings || {};
-    let score = (r.impact || 70) * 0.45 + (r.overall || 70) * 0.35;
-    if (isSpinFavored && (pl.bowlingType === 'Spin' || (r.spinBowling || 0) >= 78)) {
+    const batPeak = Math.max(r.batting || 0, r.topOrder || 0, r.middleOrder || 0, r.lowerOrder || 0);
+    const bowlPeak = Math.max(r.paceBowling || 0, r.spinBowling || 0);
+    let score = (r.impact || 70) * 0.42 + (r.overall || 70) * 0.32 + (r.fielding || 70) * 0.08;
+    if (pl.role === 'All-Rounder') {
+      // Full-time all-rounders contribute with both bat, pitch-relevant bowling, and sharp fielding
+      const relevantBowl = isSpinFavored
+        ? (r.spinBowling || 0)
+        : isPaceFavored
+        ? (r.paceBowling || 0)
+        : bowlPeak;
+      score += batPeak * 0.22 + relevantBowl * 0.24;
+    } else if (isSpinFavored && (pl.bowlingType === 'Spin' || (r.spinBowling || 0) >= 78)) {
       score += (r.spinBowling || 0) * 0.42;
     } else if (isPaceFavored && (pl.bowlingType === 'Pace' || (r.paceBowling || 0) >= 78)) {
       score += (r.paceBowling || 0) * 0.42;
     } else if (isBatFavored) {
-      score += Math.max(r.topOrder || 0, r.middleOrder || 0, r.lowerOrder || 0) * 0.38;
+      score += batPeak * 0.38;
     } else {
       score += Math.max(r.batting || 0, r.paceBowling || 0, r.spinBowling || 0) * 0.35;
     }
@@ -302,7 +312,17 @@ function pickMatchPotm(winnerEntry, squad, stadium, randFn = Math.random) {
 
   let line = '';
   const sr = Number(hero.stats?.strikeRate || 140);
-  if (hero.role === 'Bowler' || ((isSpinFavored || isPaceFavored) && Math.max(hero.ratings?.paceBowling || 0, hero.ratings?.spinBowling || 0) > (hero.ratings?.batting || 0))) {
+  const heroBestBowl = Math.max(hero.ratings?.paceBowling || 0, hero.ratings?.spinBowling || 0);
+  const heroBat = hero.ratings?.batting || 0;
+  if (hero.role === 'All-Rounder' && heroBestBowl >= 62 && heroBat >= 62) {
+    const runs = isBatFavored
+      ? Math.round(clamp(28, 66, 34 + randFn() * 28))
+      : Math.round(clamp(22, 54, 26 + randFn() * 24));
+    const balls = Math.max(10, Math.round((runs / clamp(132, 225, sr + (randFn() - 0.3) * 26)) * 100));
+    const wkts = randFn() < 0.35 ? 3 : 2;
+    const runsConc = Math.round(clamp(16, 36, (hero.stats?.economy || 7.8) * 3.8 + (randFn() - 0.5) * 6));
+    line = `${runs}${randFn() < 0.4 ? '*' : ''} (${balls}) & ${wkts}/${runsConc}`;
+  } else if (hero.role === 'Bowler' || ((isSpinFavored || isPaceFavored) && heroBestBowl > heroBat)) {
     const wkts = randFn() < 0.35 ? 4 : randFn() < 0.65 ? 3 : 2;
     const runsConc = Math.round(clamp(16, 36, (hero.stats?.economy || 7.6) * 3.8 + (randFn() - 0.5) * 8));
     line = `${wkts}/${runsConc} (4 ov)`;
@@ -685,19 +705,24 @@ function computeSeasonPlayerAwards(allMatches, qualified, squadLookup, championI
         e.balls += share > 0 ? Math.max(1, Math.round((share / effSr) * 100)) : 0;
       });
 
-      // Distribute wickets taken against opponent across capable bowlers
+      // Distribute wickets taken against opponent across capable bowlers (evaluate raw skill before pitch bias)
       const bowlers = entries
         .map((e) => {
           const isPace = e.bowlingType === 'Pace';
           const isSpin = e.bowlingType === 'Spin';
           const rawSkill = isSpin
-            ? (e.ratings.spinBowling || 0) * spinBias
+            ? (e.ratings.spinBowling || 0)
             : isPace
-            ? (e.ratings.paceBowling || 0) * paceBias
+            ? (e.ratings.paceBowling || 0)
             : Math.max(e.ratings.paceBowling || 0, e.ratings.spinBowling || 0);
-          return { e, skill: rawSkill };
+          const pitchAdjusted = isSpin
+            ? rawSkill * spinBias
+            : isPace
+            ? rawSkill * paceBias
+            : rawSkill;
+          return { e, rawSkill, skill: pitchAdjusted };
         })
-        .filter((x) => x.skill >= 58)
+        .filter((x) => x.rawSkill >= 58 || x.e.role === 'Bowler')
         .sort((a, b) => b.skill - a.skill)
         .slice(0, 6);
 
