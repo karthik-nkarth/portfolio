@@ -115,20 +115,6 @@ const Home = () => {
   ];
 
   const testimonials = [
-
-    {
-      name: 'Mark Johnson',
-      role: 'Founder, StyleUp',
-      quote: "He completely transformed our e-commerce site, solving a huge abandonment issue with a clever A/B test.",
-      full: "Our cart abandonment rate was at 78% before Karthik stepped in. Through meticulous A/B testing and conversion rate optimization, he identified the friction points and implemented solutions that brought our abandonment rate down to 32%. The revenue impact was immediate and substantial."
-    },
-
-    {
-      name: 'Emily Blunt',
-      role: 'Head of Comms, FinTech',
-      quote: "Our brand visibility soared after his Facebook and Instagram ad restructuring. The ROI speaks for itself.",
-      full: "The paid media overhaul Karthik delivered was phenomenal. He restructured our entire Facebook and Instagram ad strategy, implemented advanced tracking, and optimized our creative approach. Our ROAS improved from 2.5x to 6.8x, and brand awareness metrics reached all-time highs."
-    },
     {
       name: 'David Lee',
       role: 'E-commerce Manager, GearZone',
