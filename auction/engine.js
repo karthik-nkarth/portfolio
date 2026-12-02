@@ -1,6 +1,7 @@
 import { ALL_PLAYERS, buildGameAuctionPool, getLotSizeForTeamCount } from './players.js';
 import { getPlayerFunFact } from './facts.js';
 import { evaluateCaptainChemistry } from './captainChemistry.js';
+import { simulateIplSeason } from './tournamentSim.js';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
@@ -12,6 +13,7 @@ const IDLE_TIMER_MS = 15000;
 const BID_TIMER_MS = 10000;
 const BID_GRACE_MS = 800;
 const LOT_RESULT_PAUSE_MS = 3300;
+const ROLE_SELECTION_TIMER_MS = 90000;
 const IDLE_EXPIRE_ACTIVE_MS = 4 * 60 * 60 * 1000;
 const IDLE_EXPIRE_FINISHED_MS = 30 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 30 * 60 * 1000;
@@ -90,7 +92,26 @@ function getEligibleTeams(room) {
   return room.teams.filter((t) => isTeamEligibleForCurrentLot(room, t));
 }
 
-function enterRoleSelection(room) {
+function pickRandomRolesForTeam(team) {
+  const pool = [...(team?.squad || [])];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const idAt = (idx) => {
+    const item = pool[idx];
+    return item ? (item.id || item) : '';
+  };
+  return {
+    captainId: idAt(0),
+    wicketkeeperId: idAt(1) || idAt(0),
+    impactPlayerId: idAt(2) || idAt(1) || idAt(0),
+    confirmed: true,
+    autoAssigned: true
+  };
+}
+
+function enterRoleSelection(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_MS) {
   room.phase = 'ROLE_SELECTION';
   room.currentPlayerId = null;
   room.idleEndsAt = null;
@@ -99,18 +120,21 @@ function enterRoleSelection(room) {
   room.highestBid = null;
   room.highestBidderId = null;
 
+  let hasEligible = false;
   for (const team of room.teams) {
     team.currentLotBid = null;
     team.currentLotStep = null;
     team.currentLotBidSeq = 0;
     if (team.quit || (team.squad?.length || 0) < MAX_SQUAD_SIZE) {
       team.disqualified = true;
-      team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true };
+      team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true, autoAssigned: false };
     } else {
+      hasEligible = true;
       team.disqualified = false;
-      team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false };
+      team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false, autoAssigned: false };
     }
   }
+  room.roleSelectionEndsAt = hasEligible ? Date.now() + roleSelectionTimerMs : null;
 }
 
 function resolveCurrentLot(room, reason = 'Timer expired') {
@@ -152,11 +176,11 @@ function resolveCurrentLot(room, reason = 'Timer expired') {
   return true;
 }
 
-function advanceToNextLot(room) {
+function advanceToNextLot(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_MS) {
   const activeTeams = room.teams.filter((t) => !t.quit);
   const allTeamsFull = activeTeams.length === 0 || activeTeams.every((t) => (t.squad?.length || 0) >= MAX_SQUAD_SIZE);
   if (allTeamsFull) {
-    enterRoleSelection(room);
+    enterRoleSelection(room, roleSelectionTimerMs);
     return;
   }
 
@@ -168,7 +192,7 @@ function advanceToNextLot(room) {
       room.unsoldIds = [];
       room.lotIndex = 0;
     } else {
-      enterRoleSelection(room);
+      enterRoleSelection(room, roleSelectionTimerMs);
       return;
     }
   }
@@ -203,7 +227,7 @@ function advanceToNextLot(room) {
   }
 }
 
-function advanceTimeIfNeeded(room) {
+function advanceTimeIfNeeded(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_MS) {
   const now = Date.now();
   let changed = false;
   if (room.phase === 'AUCTION') {
@@ -214,7 +238,16 @@ function advanceTimeIfNeeded(room) {
     }
   }
   if (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) {
-    advanceToNextLot(room);
+    advanceToNextLot(room, roleSelectionTimerMs);
+    changed = true;
+  }
+  if (room.phase === 'ROLE_SELECTION' && room.roleSelectionEndsAt && now >= room.roleSelectionEndsAt) {
+    for (const team of room.teams) {
+      if (!team.quit && !team.disqualified && (team.squad?.length || 0) >= MAX_SQUAD_SIZE && !team.roles?.confirmed) {
+        team.roles = pickRandomRolesForTeam(team);
+      }
+    }
+    room.roleSelectionEndsAt = null;
     changed = true;
   }
   if (changed) room.version = (room.version || 0) + 1;
@@ -986,6 +1019,8 @@ export function serializeRoom(room, viewerTeamId = null) {
     timerMsLeft: room.timerEndsAt ? Math.max(0, room.timerEndsAt - now) : null,
     lotResultEndsAt: room.lotResultEndsAt || null,
     lotResultMsLeft: room.lotResultEndsAt ? Math.max(0, room.lotResultEndsAt - now) : null,
+    roleSelectionEndsAt: room.roleSelectionEndsAt || null,
+    roleSelectionMsLeft: room.roleSelectionEndsAt ? Math.max(0, room.roleSelectionEndsAt - now) : null,
     skippedTeamIds: room.skippedTeamIds || [],
     bidHistory: room.bidHistory || [],
     lastLotOutcome: room.lastLotOutcome
@@ -1001,7 +1036,8 @@ export function serializeRoom(room, viewerTeamId = null) {
     rules: {
       startingPurse: STARTING_PURSE, maxSquadSize: MAX_SQUAD_SIZE, maxOverseas: MAX_OVERSEAS,
       minReservePerSlot: MIN_RESERVE_PER_SLOT, bidTimerSeconds: BID_TIMER_MS / 1000,
-      idleTimerSeconds: IDLE_TIMER_MS / 1000, minPlayers: MIN_PLAYERS, maxPlayers: MAX_PLAYERS
+      idleTimerSeconds: IDLE_TIMER_MS / 1000, roleSelectionSeconds: ROLE_SELECTION_TIMER_MS / 1000,
+      minPlayers: MIN_PLAYERS, maxPlayers: MAX_PLAYERS
     },
     teams: room.teams.map((t) => ({
       id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit), theme: t.theme,
@@ -1020,6 +1056,7 @@ export function serializeRoom(room, viewerTeamId = null) {
 
 export function createAuctionService(getDb, options = {}) {
   const finishedExpireMs = options.finishedExpireMs ?? IDLE_EXPIRE_FINISHED_MS;
+  const roleSelectionTimerMs = options.roleSelectionTimerMs ?? ROLE_SELECTION_TIMER_MS;
   const roomCache = new Map();
   const roomListeners = new Map();
   const roomStreams = new Map();
@@ -1213,7 +1250,7 @@ export function createAuctionService(getDb, options = {}) {
           evictLocalRoom(roomId);
           return { error: 'Room expired due to inactivity.', status: 404, expired: true };
         }
-        advanceTimeIfNeeded(room);
+        advanceTimeIfNeeded(room, roleSelectionTimerMs);
         const res = mutator(room);
         if (res?.error) return res;
         if (res?.deleteRoom) {
@@ -1246,7 +1283,7 @@ export function createAuctionService(getDb, options = {}) {
             tx.delete(ref);
             return { error: 'Room expired due to inactivity.', status: 404, expired: true, _evict: true };
           }
-          const timeChanged = advanceTimeIfNeeded(room);
+          const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
           const res = mutator(room);
           if (res?.error) {
             if (timeChanged) {
@@ -1635,6 +1672,9 @@ export function createAuctionService(getDb, options = {}) {
       if (room.phase !== 'ROLE_SELECTION') return { error: 'Role selection is not open.' };
       const team = room.teams.find((t) => t.id === teamId);
       if (!team) return { error: 'Team not found.' };
+      if (team.roles?.confirmed && team.roles?.autoAssigned) {
+        return { error: 'Time expired — random roles were already locked in for your team.' };
+      }
       if ((team.squad?.length || 0) < MAX_SQUAD_SIZE) {
         team.disqualified = true;
         team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true };
@@ -1647,7 +1687,9 @@ export function createAuctionService(getDb, options = {}) {
       if (team.squad.length >= 3 && (impactPlayerId === captainId || impactPlayerId === wicketkeeperId)) {
         return { error: 'Impact Player (12th man) must be different from Captain and Wicketkeeper.' };
       }
-      team.roles = { captainId, wicketkeeperId, impactPlayerId, confirmed: true };
+      team.roles = { captainId, wicketkeeperId, impactPlayerId, confirmed: true, autoAssigned: false };
+      const allDone = room.teams.every((t) => t.quit || t.disqualified || (t.squad?.length || 0) < MAX_SQUAD_SIZE || t.roles?.confirmed);
+      if (allDone) room.roleSelectionEndsAt = null;
       return { checkpoint: true };
     });
   }
@@ -1691,12 +1733,19 @@ export function createAuctionService(getDb, options = {}) {
         entry.postMortem = buildPostMortem(entry, winner, criteriaLabels);
         delete entry._diag;
       });
+      const hydratedTeamsForSim = room.teams.map((t) => ({
+        ...t,
+        squad: (t.squad || []).map(hydrateSquadEntry).filter(Boolean)
+      }));
+      const season = simulateIplSeason(evaluated, hydratedTeamsForSim);
+
       room.analysis = {
         generatedAt: Date.now(),
         winnerTeamId: winner?.teamId || null,
         winnerTeamName: winner?.teamName || 'No Qualified Winner',
         criteriaLabels,
-        standings: evaluated
+        standings: evaluated,
+        season
       };
       room.finishedAt = Date.now();
       room.phase = 'ANALYZED';
@@ -1715,7 +1764,7 @@ export function createAuctionService(getDb, options = {}) {
         evictLocalRoom(roomId);
         return { error: 'Room expired due to inactivity.', status: 404, expired: true };
       }
-      const changed = advanceTimeIfNeeded(room);
+      const changed = advanceTimeIfNeeded(room, roleSelectionTimerMs);
       if (changed) {
         refreshExpiry(room);
         cacheRoom(room);
@@ -1764,7 +1813,8 @@ export function createAuctionService(getDb, options = {}) {
     }
     const needsTimeAdvance =
       (room.phase === 'AUCTION' && ((room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) || (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS))) ||
-      (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt);
+      (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) ||
+      (room.phase === 'ROLE_SELECTION' && room.roleSelectionEndsAt && now >= room.roleSelectionEndsAt);
 
     if (needsTimeAdvance) {
       if (!timeAdvanceInFlight.has(roomId)) {

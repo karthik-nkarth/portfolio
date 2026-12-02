@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
+import TournamentSimModal from '../components/TournamentSimModal';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.22';
+const APP_VERSION = 'v1.24';
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 const SQUAD_ORDER_GROUPS = [
@@ -247,6 +248,7 @@ function AuctionGameInner() {
   const [copied, setCopied] = useState(false);
   const [verdictCopied, setVerdictCopied] = useState(false);
   const [expandedVerdictTeams, setExpandedVerdictTeams] = useState({});
+  const [tourneyModalTab, setTourneyModalTab] = useState(null);
   const [isSyncingBid, setIsSyncingBid] = useState(false);
   const [optimisticBid, setOptimisticBid] = useState(null);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
@@ -269,6 +271,7 @@ function AuctionGameInner() {
   const deadlinesRef = useRef({
     bidDeadline: null,
     idleDeadline: null,
+    roleDeadline: null,
     expiresDeadline: null
   });
 
@@ -538,6 +541,11 @@ function AuctionGameInner() {
         : next.idleEndsAt
         ? next.idleEndsAt - serverOffsetRef.current
         : null,
+      roleDeadline: next.roleSelectionMsLeft != null
+        ? recvNow + Math.max(0, next.roleSelectionMsLeft)
+        : next.roleSelectionEndsAt
+        ? next.roleSelectionEndsAt - serverOffsetRef.current
+        : null,
       expiresDeadline: next.expiresMsLeft != null
         ? recvNow + Math.max(0, next.expiresMsLeft)
         : next.expiresAt
@@ -697,6 +705,8 @@ function AuctionGameInner() {
         ? (state.timerEndsAt ? (deadlinesRef.current.bidDeadline || state.timerEndsAt) : (deadlinesRef.current.idleDeadline || state.idleEndsAt))
         : state?.phase === 'LOT_RESULT'
         ? state.lotResultEndsAt
+        : state?.phase === 'ROLE_SELECTION'
+        ? (deadlinesRef.current.roleDeadline || state.roleSelectionEndsAt)
         : null;
       const overdue = Boolean(deadlineNow && t0 >= deadlineNow + 300);
       const freshParam = queryV === 0 || overdue ? '&fresh=1' : '';
@@ -841,6 +851,21 @@ function AuctionGameInner() {
       launchConfetti(110);
     }
   }, [state]);
+
+  useEffect(() => {
+    if (!state || state.phase !== 'ROLE_SELECTION') return;
+    let expiredFired = false;
+    const id = setInterval(() => {
+      const nowMs = Date.now();
+      setNowServerMs(nowMs);
+      const roleDeadline = deadlinesRef.current.roleDeadline || state.roleSelectionEndsAt;
+      if (!expiredFired && roleDeadline && nowMs >= roleDeadline + 250) {
+        expiredFired = true;
+        refreshState(true);
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [state?.phase, state?.roleSelectionEndsAt]);
 
   useEffect(() => {
     if (!state || state.phase !== 'AUCTION') return;
@@ -1562,17 +1587,38 @@ function AuctionGameInner() {
         </section>
       )}
 
-      {state.phase === 'ROLE_SELECTION' && (
+      {state.phase === 'ROLE_SELECTION' && (() => {
+        const activeRoleDeadline = deadlinesRef.current.roleDeadline || state.roleSelectionEndsAt;
+        const roleMsLeft = activeRoleDeadline ? Math.max(0, activeRoleDeadline - nowServerMs) : 0;
+        const roleUrgent = Boolean(activeRoleDeadline && roleMsLeft <= 15000);
+        const meLockedAuto = Boolean(me?.roles?.confirmed && me?.roles?.autoAssigned);
+        const draftVal = (k) => (meLockedAuto ? (me.roles?.[k] || '') : rolesDraft[k]);
+
+        return (
         <section className="ag-center-panel">
           <div className="ag-card" style={{ padding: 24 }}>
-            <div className="ag-tag ag-tag-cyan">AUCTION COMPLETE</div>
-            <h2 style={{ margin: '4px 0 8px' }}>Select Captain, Wicketkeeper &amp; Impact Player</h2>
-            <p className="ag-muted">Manually choose your Captain, Wicketkeeper, and Impact Player below, lock them in, and then click <strong>Analyze</strong>!</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div className="ag-tag ag-tag-cyan">AUCTION COMPLETE</div>
+              {activeRoleDeadline ? (
+                <div className={`ag-role-timer ${roleUrgent ? 'is-urgent' : ''}`}>
+                  <span>⏱ Auto-Random in</span>
+                  <strong>{formatClock(roleMsLeft)}</strong>
+                </div>
+              ) : (
+                <div className="ag-role-timer is-done">
+                  <strong>✓ All Roles Locked</strong>
+                </div>
+              )}
+            </div>
+            <h2 style={{ margin: '8px 0 6px' }}>Select Captain, Wicketkeeper &amp; Impact Player</h2>
+            <p className="ag-muted">
+              Choose your Captain, Wicketkeeper, and Impact Player within <strong>1m 30s</strong> — if time runs out, random players will be assigned automatically!
+            </p>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
               {state.teams.map((t) => (
                 <span key={t.id} className={`ag-pill ${t.disqualified ? 'ag-pill-disq' : t.roles.confirmed ? 'ag-pill-role' : 'ag-pill-era'}`}>
-                  {t.theme.badge}: {t.quit ? 'QUIT' : t.disqualified ? 'DISQUALIFIED' : t.roles.confirmed ? '✓ Locked' : 'Choosing...'}
+                  {t.theme.badge}: {t.quit ? 'QUIT' : t.disqualified ? 'DISQUALIFIED' : t.roles.confirmed ? (t.roles.autoAssigned ? '🎲 Auto-Random' : '✓ Locked') : 'Choosing...'}
                 </span>
               ))}
             </div>
@@ -1594,7 +1640,11 @@ function AuctionGameInner() {
                 ].map(([key, label, hint]) => (
                   <div key={key} className="ag-role-box">
                     <label className="ag-label">{label}</label>
-                    <select value={rolesDraft[key]} onChange={(e) => setRolesDraft((r) => ({ ...r, [key]: e.target.value }))}>
+                    <select
+                      value={draftVal(key)}
+                      disabled={meLockedAuto}
+                      onChange={(e) => setRolesDraft((r) => ({ ...r, [key]: e.target.value }))}
+                    >
                       <option value="">-- Choose {label.split(' ')[0]} --</option>
                       {[...me.squad].sort(compareSquadPlayers).map((sp) => {
                         const badge = SQUAD_ORDER_GROUPS.find((g) => g.key === getSquadOrderKey(sp))?.badge || 'MID';
@@ -1603,7 +1653,7 @@ function AuctionGameInner() {
                         );
                       })}
                     </select>
-                    <div className="ag-muted-xs" style={{ marginTop: 6 }}>{hint}</div>
+                    <div className="ag-muted-xs" style={{ marginTop: 6 }}>{meLockedAuto ? '🎲 Time expired — assigned randomly.' : hint}</div>
                   </div>
                 ))}
               </div>
@@ -1611,7 +1661,7 @@ function AuctionGameInner() {
 
             {!isSpectator && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center', padding: 16, borderRadius: 14, background: 'rgba(245, 158, 11, 0.06)', border: '1px dashed rgba(245, 158, 11, 0.35)' }}>
-                {!me?.disqualified && (me?.squadCount || 0) >= 12 && (
+                {!me?.disqualified && (me?.squadCount || 0) >= 12 && !meLockedAuto && (
                   <button type="button" className="ag-btn ag-btn-cyan" onClick={handleLockRoles}>Lock In My Roles</button>
                 )}
                 <button
@@ -1627,7 +1677,8 @@ function AuctionGameInner() {
             {roleErr && <div className="ag-error" style={{ marginTop: 10 }}>{roleErr}</div>}
           </div>
         </section>
-      )}
+        );
+      })()}
 
       {state.phase === 'ANALYZED' && state.analysis && (() => {
         const winner = state.analysis.standings.find((s) => s.isWinner);
@@ -1709,6 +1760,30 @@ function AuctionGameInner() {
                     <span style={{ color: winner.color }}>{winner.teamName}</span> WINS!
                   </h1>
                   <p className="ag-muted">{winner.verdict}</p>
+                  {state.analysis.season?.champion && (
+                    <div className="ag-season-banner">
+                      <div>
+                        🏟 Simulated Double Round-Robin + Playoffs Champion:{' '}
+                        <strong style={{ color: state.analysis.season.champion.color }}>
+                          {state.analysis.season.champion.teamName}
+                        </strong>{' '}
+                        (won Final by {state.analysis.season.champion.margin} at {state.analysis.season.champion.finalVenue})
+                      </div>
+                      {state.analysis.season.awards && (
+                        <div className="ag-season-caps-line">
+                          {state.analysis.season.awards.orangeCap && (
+                            <span>🧡 Orange Cap: <strong>{state.analysis.season.awards.orangeCap.name}</strong> ({state.analysis.season.awards.orangeCap.runs}R)</span>
+                          )}
+                          {state.analysis.season.awards.purpleCap && (
+                            <span>💜 Purple Cap: <strong>{state.analysis.season.awards.purpleCap.name}</strong> ({state.analysis.season.awards.purpleCap.wickets}W)</span>
+                          )}
+                          {state.analysis.season.awards.playerOfTournament && (
+                            <span>🌟 POTT: <strong>{state.analysis.season.awards.playerOfTournament.name}</strong> ({state.analysis.season.awards.playerOfTournament.summary})</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="ag-verdict-hero-actions">
                     <div className="ag-verdict-score-pill">
                       Total Score: {winner.totalScore} / {maxScore} • Avg Rating: {winner.averageScore} / 100
@@ -1717,6 +1792,16 @@ function AuctionGameInner() {
                       <div className="ag-verdict-score-pill" style={{ background: 'rgba(15, 23, 42, 0.78)', borderColor: 'rgba(148, 163, 184, 0.3)', color: '#cbd5e1' }}>
                         Auto-clears in {formatClock(Math.max(0, (deadlinesRef.current.expiresDeadline || state.expiresAt) - nowServerMs))}
                       </div>
+                    )}
+                    {state.analysis.season && (
+                      <>
+                        <button type="button" className="ag-btn ag-btn-gold" onClick={() => setTourneyModalTab('table')}>
+                          📊 Tournament Table &amp; Playoffs
+                        </button>
+                        <button type="button" className="ag-btn ag-btn-cyan" onClick={() => setTourneyModalTab('match1v1')}>
+                          ⚔️ Simulate Match
+                        </button>
+                      </>
                     )}
                     <button type="button" className="ag-btn ag-btn-cyan-outline" onClick={shareScorecard}>
                       {verdictCopied ? '✓ Scorecard Copied!' : '📋 Copy Scorecard'}
@@ -1905,6 +1990,17 @@ function AuctionGameInner() {
                 })}
               </div>
             </div>
+
+            {tourneyModalTab && (
+              <TournamentSimModal
+                initialSeason={state.analysis.season}
+                standings={state.analysis.standings}
+                teams={state.teams}
+                myTeamId={teamId}
+                initialTab={tourneyModalTab}
+                onClose={() => setTourneyModalTab(null)}
+              />
+            )}
           </section>
         );
       })()}
