@@ -3,7 +3,7 @@ import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../
 import TournamentSimModal from '../components/TournamentSimModal';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.26';
+const APP_VERSION = 'v1.27';
 
 function useIsDesktopArena() {
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -1197,7 +1197,8 @@ function AuctionGameInner() {
     if (state.highestBidderId === me.id) return;
     if (val > me.maxBidAllowed) {
       const rem = Math.max(0, 12 - me.squadCount - 1);
-      setBidErr(`Cannot buy! Max bid limit reached (${formatINR(me.maxBidAllowed)}) — reserve ₹300 × ${rem} slots.`);
+      const minRes = state.rules?.minReservePerSlot || 500;
+      setBidErr(`Cannot buy! Max bid limit reached (${formatINR(me.maxBidAllowed)}) — reserve ${formatINR(minRes)} × ${rem} unfilled slot${rem === 1 ? '' : 's'}.`);
       setTimeout(() => setBidErr(''), 3500);
       return;
     }
@@ -1408,7 +1409,7 @@ function AuctionGameInner() {
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 
-  const baseOrCurrent = state.highestBid === null ? (p?.basePrice || 300) : state.highestBid;
+  const baseOrCurrent = state.highestBid === null ? (p?.basePrice || 500) : state.highestBid;
   const quickButtons = [];
   if ((state.bidCount || 0) < 4) {
     quickButtons.push({
@@ -1796,7 +1797,14 @@ function AuctionGameInner() {
                       </button>
                       <div className="ag-bid-meta-pills">
                         <span>Bids: <strong style={{ color: '#fbbf24' }}>{bidCount}</strong></span>
-                        {me && <span style={{ fontFamily: 'ui-monospace, monospace' }}>Max: <strong>{formatINR(me.maxBidAllowed)}</strong></span>}
+                        {me && (
+                          <span
+                            style={{ fontFamily: 'ui-monospace, monospace' }}
+                            title={`Purse (${formatINR(me.purse)}) minus ${formatINR(state.rules?.minReservePerSlot || 500)} reserve for each other empty slot`}
+                          >
+                            Max: <strong>{formatINR(me.maxBidAllowed)}</strong>
+                          </span>
+                        )}
                       </div>
                     </div>
 
