@@ -1809,6 +1809,15 @@ function AuctionGameInner() {
                     </div>
 
                     {bidErr && <div className="ag-error">{bidErr}</div>}
+                    {!bidErr && state.phase === 'AUCTION' && !isLeader && !isSkipped && me && !me.eligibleForCurrent && (
+                      <div className="ag-muted-xs" style={{ textAlign: 'center', color: '#fca5a5', paddingTop: 2 }}>
+                        {(me.squadCount || 0) >= (state.rules?.maxSquadSize || 12)
+                          ? '✅ Your 12-player squad is complete.'
+                          : p.isOverseas && (me.overseasCount || 0) >= (state.rules?.maxOverseas || 4)
+                          ? `✈️ Overseas limit reached (${me.overseasCount}/${state.rules?.maxOverseas || 4} overseas players).`
+                          : `🔒 Purse ${formatINR(me.purse)} — ${formatINR(state.rules?.minReservePerSlot || 500)} × ${Math.max(0, (state.rules?.maxSquadSize || 12) - (me.squadCount || 0) - 1)} future slot${Math.max(0, (state.rules?.maxSquadSize || 12) - (me.squadCount || 0) - 1) === 1 ? '' : 's'} reserved (Max bid ${formatINR(me.maxBidAllowed)}).`}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
