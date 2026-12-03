@@ -142,15 +142,14 @@ export function createAuctionRouter(getDb) {
       const result = await service.startGame(req.body || {});
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
 
-      const firstIds = (result.room.poolIds || []).slice(0, 2);
-      await Promise.race([
-        Promise.all(firstIds.map((id) => {
-          const pl = PLAYER_MAP.get(id);
-          return pl ? fetchCricinfoStats(pl).then((r) => { if (r?.stats) pl.stats = r.stats; }) : Promise.resolve();
-        })),
-        new Promise((resolve) => setTimeout(resolve, 1800))
-      ]);
+      // Warm up opening lots asynchronously so Start responds instantly for all players
+      const firstIds = (result.room.poolIds || []).slice(0, 3);
+      Promise.allSettled(firstIds.map((id) => {
+        const pl = PLAYER_MAP.get(id);
+        return pl ? fetchCricinfoStats(pl).then((r) => { if (r?.stats) pl.stats = r.stats; }) : Promise.resolve();
+      })).catch(() => {});
 
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to start auction.' });

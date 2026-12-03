@@ -109,11 +109,30 @@
 }
 
 .ag-card {
-  background: rgba(15, 23, 42, 0.8);
-  backdrop-filter: blur(16px);
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(6px);
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 900px) {
+  .ag-card,
+  .ag-topbar,
+  .ag-overlay,
+  .ag-mob-squad-fab,
+  .ag-quit-fab,
+  .ag-version-pill {
+    backdrop-filter: none !important;
+  }
+  .ag-rgb-lights { display: none !important; }
+  .ag-game-card.is-mega-card,
+  .ag-timer-fill.urgent {
+    animation: none !important;
+  }
+  .ag-card {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  }
 }
 
 .ag-btn {

@@ -3,7 +3,22 @@ import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../
 import TournamentSimModal from '../components/TournamentSimModal';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.24';
+const APP_VERSION = 'v1.26';
+
+function useIsDesktopArena() {
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(min-width: 1025px)').matches : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 1025px)');
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+  return isDesktop;
+}
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
 const SQUAD_ORDER_GROUPS = [
@@ -120,6 +135,129 @@ function formatClock(ms) {
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function AuctionCountdownBar({
+  phase,
+  hasTimer,
+  isSyncingBid,
+  optActive,
+  idleLimitMs,
+  deadlinesRef,
+  bidCount,
+  onHeartbeat
+}) {
+  const [tickNow, setTickNow] = useState(() => Date.now());
+  const lastBeepSecRef = useRef(null);
+
+  useEffect(() => {
+    lastBeepSecRef.current = null;
+  }, [bidCount, hasTimer, phase]);
+
+  useEffect(() => {
+    if (phase !== 'AUCTION' && phase !== 'LOT_RESULT') return;
+    setTickNow(Date.now());
+    const id = setInterval(() => {
+      const nowMs = Date.now();
+      setTickNow(nowMs);
+      const d = deadlinesRef.current;
+      if (phase === 'AUCTION' && hasTimer && d.bidDeadline && !isSyncingBid) {
+        const left = Math.max(0, d.bidDeadline - nowMs);
+        const ceil = Math.ceil(left / 1000);
+        if (left <= 4000 && ceil > 0 && ceil <= 4 && ceil !== lastBeepSecRef.current) {
+          lastBeepSecRef.current = ceil;
+          const intensity = ceil === 1 ? 1.2 : ceil === 2 ? 1.05 : 0.88;
+          onHeartbeat?.(intensity);
+        }
+      }
+    }, 90);
+    return () => clearInterval(id);
+  }, [phase, hasTimer, bidCount, isSyncingBid]);
+
+  const d = deadlinesRef.current;
+  const isBidClock = Boolean(hasTimer) || isSyncingBid || optActive;
+  const msLeft = isSyncingBid || optActive
+    ? 10000
+    : hasTimer && d.bidDeadline
+    ? Math.max(0, d.bidDeadline - tickNow)
+    : d.idleDeadline
+    ? Math.max(0, d.idleDeadline - tickNow)
+    : idleLimitMs;
+  const timerPct = isBidClock
+    ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
+    : Math.max(0, Math.min(100, (msLeft / idleLimitMs) * 100));
+  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 5000;
+
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', marginBottom: 5 }}>
+        <span className="ag-muted">
+          {isSyncingBid
+            ? 'Locking bid...'
+            : isBidClock
+            ? (msLeft === 0 ? 'Settling lot...' : 'Going once, going twice...')
+            : 'Waiting for opening bid'}
+        </span>
+        <strong style={{ fontFamily: 'ui-monospace, monospace', color: urgent ? '#f87171' : '#fbbf24' }}>
+          {isBidClock ? `${(msLeft / 1000).toFixed(1)}s` : formatClock(msLeft)}
+        </strong>
+      </div>
+      <div className="ag-timer-track">
+        <div className={`ag-timer-fill ${urgent ? 'urgent' : ''}`} style={{ width: `${timerPct}%` }} />
+      </div>
+    </>
+  );
+}
+
+function RoleCountdownPill({ roleDeadline, onExpired }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const firedRef = useRef(false);
+
+  useEffect(() => {
+    firedRef.current = false;
+    setNowMs(Date.now());
+    if (!roleDeadline) return;
+    const id = setInterval(() => {
+      const cur = Date.now();
+      setNowMs(cur);
+      if (!firedRef.current && cur >= roleDeadline + 200) {
+        firedRef.current = true;
+        onExpired?.();
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [roleDeadline]);
+
+  if (!roleDeadline) {
+    return (
+      <div className="ag-role-timer is-done">
+        <strong>✓ All Roles Locked</strong>
+      </div>
+    );
+  }
+  const roleMsLeft = Math.max(0, roleDeadline - nowMs);
+  const roleUrgent = roleMsLeft <= 15000;
+  return (
+    <div className={`ag-role-timer ${roleUrgent ? 'is-urgent' : ''}`}>
+      <span>⏱ Auto-Random in</span>
+      <strong>{formatClock(roleMsLeft)}</strong>
+    </div>
+  );
+}
+
+function VerdictExpiryPill({ expiresDeadline }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!expiresDeadline) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [expiresDeadline]);
+  if (!expiresDeadline) return null;
+  return (
+    <div className="ag-verdict-score-pill" style={{ background: 'rgba(15, 23, 42, 0.78)', borderColor: 'rgba(148, 163, 184, 0.3)', color: '#cbd5e1' }}>
+      Auto-clears in {formatClock(Math.max(0, expiresDeadline - nowMs))}
+    </div>
+  );
 }
 
 function AvatarIcon({ color, isHost, label }) {
@@ -252,39 +390,44 @@ function AuctionGameInner() {
   const [isSyncingBid, setIsSyncingBid] = useState(false);
   const [optimisticBid, setOptimisticBid] = useState(null);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
-  const [nowServerMs, setNowServerMs] = useState(() => Date.now());
   const [liveStatsMap, setLiveStatsMap] = useState({});
   const [rolesDraft, setRolesDraft] = useState({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
 
   const audioRef = useRef(null);
   const confettiRef = useRef(null);
+  const confettiRafRef = useRef(null);
+  const isDesktopArena = useIsDesktopArena();
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const lastLotKeyRef = useRef(null);
   const lastBidCountRef = useRef(0);
   const lastLeaderRef = useRef(null);
   const lastOutcomeKeyRef = useRef(null);
-  const lastBeepSecRef = useRef(null);
   const versionRef = useRef(state?.version || 0);
   const initialSyncDoneRef = useRef(false);
   const mutatingRef = useRef(false);
+  const snapshotTimerRef = useRef(null);
   const serverOffsetRef = useRef(0);
+  const rttMsRef = useRef(0);
   const guardActiveRef = useRef(false);
   const deadlinesRef = useRef({
     bidDeadline: null,
     idleDeadline: null,
+    lotResultDeadline: null,
     roleDeadline: null,
     expiresDeadline: null
   });
 
   function syncClock(serverNow, reqStartMs, reqEndMs) {
     const rtt = Math.max(1, reqEndMs - reqStartMs);
+    rttMsRef.current = rtt;
     setPingMs(rtt);
-    if (!serverNow || rtt > 1200) return;
+    if (!serverNow || rtt > 1500) return;
     const midpoint = (reqStartMs + reqEndMs) / 2;
     const sampleOffset = serverNow - midpoint;
     serverOffsetRef.current = serverOffsetRef.current === 0
       ? sampleOffset
       : serverOffsetRef.current * 0.6 + sampleOffset * 0.4;
-    setNowServerMs(Date.now());
   }
 
   function triggerHaptic(pattern) {
@@ -421,8 +564,8 @@ function AuctionGameInner() {
     if (!ctx) return;
     try {
       const now = ctx.currentTime;
-      // 1. Stadium crowd roar swell
-      const roarLen = Math.floor(ctx.sampleRate * 1.45);
+      // 1. Lightweight stadium crowd roar swell (capped sample count for mobile efficiency)
+      const roarLen = Math.min(28000, Math.floor(ctx.sampleRate * 0.95));
       const roarBuf = ctx.createBuffer(1, roarLen, ctx.sampleRate);
       const roarData = roarBuf.getChannelData(0);
       let b0 = 0;
@@ -439,36 +582,31 @@ function AuctionGameInner() {
       roarBp.frequency.setValueAtTime(680, now);
       roarBp.Q.setValueAtTime(0.85, now);
       const roarGain = ctx.createGain();
-      roarGain.gain.setValueAtTime(0.45, now);
+      roarGain.gain.setValueAtTime(0.42, now);
       roarSrc.connect(roarBp);
       roarBp.connect(roarGain);
       roarGain.connect(ctx.destination);
       roarSrc.start(now);
 
-      // 2. Rapid overlapping applause claps
-      const clapLen = Math.floor(ctx.sampleRate * 0.045);
-      for (let c = 0; c < 14; c++) {
-        const delay = 0.04 + c * 0.085 + Math.random() * 0.035;
-        const buf = ctx.createBuffer(1, clapLen, ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < clapLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (clapLen * 0.25));
+      // 2. Reuse one shared clap buffer across 6 crisp stadium claps
+      const clapLen = Math.min(1800, Math.floor(ctx.sampleRate * 0.04));
+      const sharedClapBuf = ctx.createBuffer(1, clapLen, ctx.sampleRate);
+      const d = sharedClapBuf.getChannelData(0);
+      for (let i = 0; i < clapLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (clapLen * 0.25));
+      for (let c = 0; c < 6; c++) {
+        const delay = 0.05 + c * 0.12;
         const src = ctx.createBufferSource();
-        src.buffer = buf;
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(1150 + Math.random() * 950, now + delay);
-        bp.Q.setValueAtTime(1.8, now + delay);
+        src.buffer = sharedClapBuf;
         const cg = ctx.createGain();
-        cg.gain.setValueAtTime(0.18 * (1 - c / 20), now + delay);
-        src.connect(bp);
-        bp.connect(cg);
+        cg.gain.setValueAtTime(0.2 * (1 - c / 9), now + delay);
+        src.connect(cg);
         cg.connect(ctx.destination);
         src.start(now + delay);
       }
 
       // 3. Triumphant stadium brass fanfare chord
       [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-        setTimeout(() => playTone(freq, idx === 3 ? 0.42 : 0.22, 'triangle', 0.085), idx * 95);
+        setTimeout(() => playTone(freq, idx === 3 ? 0.36 : 0.2, 'triangle', 0.08), idx * 90);
       });
     } catch {}
   }
@@ -502,12 +640,16 @@ function AuctionGameInner() {
   }
 
   function saveSnapshot(next) {
-    try {
-      localStorage.setItem('ipl_room_snapshot', JSON.stringify(next));
-    } catch {}
+    if (snapshotTimerRef.current) clearTimeout(snapshotTimerRef.current);
+    snapshotTimerRef.current = setTimeout(() => {
+      try {
+        localStorage.setItem('ipl_room_snapshot', JSON.stringify(next));
+      } catch {}
+    }, 320);
   }
 
   function clearSavedGame() {
+    if (snapshotTimerRef.current) clearTimeout(snapshotTimerRef.current);
     try {
       localStorage.removeItem('ipl_room_id');
       localStorage.removeItem('ipl_team_id');
@@ -519,43 +661,39 @@ function AuctionGameInner() {
 
   function applyNewState(next, nextTeamId = null, force = false) {
     if (!next) return;
-    const prevPlayerId = state?.currentPlayer?.id || null;
+    const prevState = stateRef.current;
+    const prevPlayerId = prevState?.currentPlayer?.id || null;
     const nextPlayerId = next.currentPlayer?.id || null;
     const playerSwitched = Boolean(nextPlayerId && nextPlayerId !== prevPlayerId);
-    const phaseSwitched = Boolean(next.phase && next.phase !== state?.phase);
-    const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== state?.lotNumber);
-    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && next.version && next.version <= versionRef.current) return;
-    const prevVersion = versionRef.current;
+    const phaseSwitched = Boolean(next.phase && next.phase !== prevState?.phase);
+    const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== prevState?.lotNumber);
+    const verAdvanced = Boolean(next.version && next.version > versionRef.current);
+    const sameVerDiffBid = Boolean(next.version === versionRef.current && next.highestBid !== prevState?.highestBid);
+
+    // Reject stale responses from slower lambdas unless forcing a phase/lot jump or higher version
+    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && !verAdvanced && !sameVerDiffBid) return;
+    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && next.version && versionRef.current && next.version < versionRef.current) return;
+
     versionRef.current = next.version || 0;
 
-    // Anchor display countdowns directly from server-computed remaining ms so slow RTT or device clock skew never shortens the 10s reset
+    // Anchor all deadlines from server remaining ms adjusted for half-RTT so all clients cross 0.0s together
     const recvNow = Date.now();
-    deadlinesRef.current = {
-      bidDeadline: next.timerMsLeft != null
-        ? recvNow + Math.max(0, next.timerMsLeft)
-        : next.timerEndsAt
-        ? next.timerEndsAt - serverOffsetRef.current
-        : null,
-      idleDeadline: next.idleMsLeft != null
-        ? recvNow + Math.max(0, next.idleMsLeft)
-        : next.idleEndsAt
-        ? next.idleEndsAt - serverOffsetRef.current
-        : null,
-      roleDeadline: next.roleSelectionMsLeft != null
-        ? recvNow + Math.max(0, next.roleSelectionMsLeft)
-        : next.roleSelectionEndsAt
-        ? next.roleSelectionEndsAt - serverOffsetRef.current
-        : null,
-      expiresDeadline: next.expiresMsLeft != null
-        ? recvNow + Math.max(0, next.expiresMsLeft)
-        : next.expiresAt
-        ? next.expiresAt - serverOffsetRef.current
-        : null
+    const oneWayComp = rttMsRef.current > 0 && rttMsRef.current < 1000 ? Math.round(rttMsRef.current * 0.45) : 0;
+    const calcDeadline = (msLeft, absEndsAt) => {
+      if (msLeft != null) return recvNow + Math.max(0, msLeft - oneWayComp);
+      if (absEndsAt) return absEndsAt - serverOffsetRef.current;
+      return null;
     };
-    if ((next.version || 0) !== prevVersion) {
-      lastBeepSecRef.current = null;
-    }
-    setNowServerMs(recvNow);
+
+    deadlinesRef.current = {
+      bidDeadline: calcDeadline(next.timerMsLeft, next.timerEndsAt),
+      idleDeadline: calcDeadline(next.idleMsLeft, next.idleEndsAt),
+      lotResultDeadline: calcDeadline(next.lotResultMsLeft, next.lotResultEndsAt),
+      roleDeadline: calcDeadline(next.roleSelectionMsLeft, next.roleSelectionEndsAt),
+      expiresDeadline: calcDeadline(next.expiresMsLeft, next.expiresAt)
+    };
+
+    stateRef.current = next;
     setState(next);
     setOptimisticBid((prev) => {
       if (!prev) return null;
@@ -563,6 +701,9 @@ function AuctionGameInner() {
       if ((next.highestBid || 0) >= prev.amount || next.highestBidderId === prev.teamId) return null;
       return prev;
     });
+    if (playerSwitched || phaseSwitched || lotSwitched) {
+      setBidErr('');
+    }
     setReconnecting(false);
     saveSnapshot(next);
     if (nextTeamId) {
@@ -624,9 +765,7 @@ function AuctionGameInner() {
     }
 
     const tick = setInterval(() => {
-      const curNow = Date.now();
-      setNowServerMs(curNow);
-      if (curNow >= expireAt) {
+      if (Date.now() >= expireAt) {
         clearInterval(tick);
         quitFinishedSession();
       }
@@ -643,15 +782,15 @@ function AuctionGameInner() {
     };
   }, [state?.phase, state?.expiresAt, roomId]);
 
-  async function handleSoftSync() {
-    if (!roomId || !teamId || isManualSyncing) return;
-    setIsManualSyncing(true);
+  async function fetchStateNow(forceFresh = false) {
+    if (!roomId || !teamId) return;
     const t0 = Date.now();
+    const queryV = forceFresh || !initialSyncDoneRef.current ? 0 : versionRef.current;
+    const controller = new AbortController();
+    const abortT = setTimeout(() => controller.abort(), 5000);
     try {
-      const controller = new AbortController();
-      const abortT = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(
-        `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=0&fresh=1&_t=${Date.now()}`,
+        `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}${forceFresh ? `&fresh=1&_t=${t0}` : ''}`,
         { cache: 'no-store', signal: controller.signal }
       );
       clearTimeout(abortT);
@@ -663,115 +802,235 @@ function AuctionGameInner() {
         setRoomId(null);
         setTeamId(null);
         setLandingErr(data.error || 'Auction room expired.');
-        return;
+        return { expired: true };
       }
-      if (res.ok && data?.ok && data.state) {
+      if (res.ok && data?.ok) {
         initialSyncDoneRef.current = true;
         setReconnecting(false);
-        if (data.state.serverNow) syncClock(data.state.serverNow, t0, t1);
-        applyNewState(data.state, null, true);
+        if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
+        if (!data.unchanged && data.state) {
+          applyNewState(data.state, null, forceFresh || queryV === 0);
+        }
+        return { ok: true };
       }
+      return { ok: false, status: res.status };
     } catch {
+      clearTimeout(abortT);
+      return { ok: false };
+    }
+  }
+
+  async function handleSoftSync() {
+    if (!roomId || !teamId || isManualSyncing) return;
+    setIsManualSyncing(true);
+    try {
+      await fetchStateNow(true);
     } finally {
       setIsManualSyncing(false);
     }
   }
 
+  // Real-time SSE stream for near-0ms updates on persistent Node servers; auto-closes within 1.6s if buffered/serverless so mobile sockets stay free
+  useEffect(() => {
+    if (!roomId || !teamId || state?.phase === 'ANALYZED' || typeof EventSource === 'undefined') return;
+    let alive = true;
+    let receivedFirst = false;
+    const es = new EventSource(`/api/auction/stream?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}`);
+    const startupTimeout = setTimeout(() => {
+      if (alive && !receivedFirst) {
+        es.close();
+      }
+    }, 1600);
+    es.onmessage = (ev) => {
+      if (!alive) return;
+      receivedFirst = true;
+      clearTimeout(startupTimeout);
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg?.ok && msg.state) {
+          initialSyncDoneRef.current = true;
+          if (msg.state.serverNow) {
+            const now = Date.now();
+            syncClock(msg.state.serverNow, now, now);
+          }
+          applyNewState(msg.state, null, false);
+        }
+      } catch {}
+    };
+    es.addEventListener('room_error', (ev) => {
+      if (!alive) return;
+      clearTimeout(startupTimeout);
+      try {
+        const d = JSON.parse(ev.data || '{}');
+        if (d.expired) {
+          clearSavedGame();
+          setState(null);
+          setRoomId(null);
+          setTeamId(null);
+          setLandingErr(d.error || 'Auction room expired.');
+        }
+      } catch {}
+      es.close();
+    });
+    es.onerror = () => {
+      clearTimeout(startupTimeout);
+      es.close();
+    };
+    return () => {
+      alive = false;
+      clearTimeout(startupTimeout);
+      es.close();
+    };
+  }, [roomId, teamId, state?.phase === 'ANALYZED']);
+
+  // Synchronized adaptive polling + mobile wake recovery + exact timer-boundary trigger
   useEffect(() => {
     if (!roomId || !teamId || state?.phase === 'ANALYZED') return;
     let alive = true;
     let timerId = null;
+    let boundaryId = null;
+    let inFlightSeq = 0;
     let failCount = 0;
 
-    async function scheduleNext(customMs = null) {
-      if (!alive) return;
-      if (document.hidden) {
-        timerId = setTimeout(() => scheduleNext(), 2000);
-        return;
-      }
-      const inFastPhase = state?.phase === 'AUCTION' || state?.phase === 'LOT_RESULT';
-      const baseMs = inFastPhase ? 400 : 1800;
-      const waitMs = customMs ?? baseMs;
-      timerId = setTimeout(runPoll, waitMs);
+    function getActiveDeadlineMs() {
+      const cur = stateRef.current;
+      const d = deadlinesRef.current;
+      if (!cur) return null;
+      if (cur.phase === 'AUCTION') return cur.timerEndsAt ? d.bidDeadline : d.idleDeadline;
+      if (cur.phase === 'LOT_RESULT') return d.lotResultDeadline;
+      if (cur.phase === 'ROLE_SELECTION') return d.roleDeadline;
+      return null;
     }
 
-    async function runPoll() {
+    function scheduleNext(customMs = null) {
       if (!alive) return;
-      if (mutatingRef.current) return scheduleNext(280);
+      if (timerId) clearTimeout(timerId);
+      if (document.hidden) {
+        timerId = setTimeout(() => runPoll(false), 1800);
+        return;
+      }
+      const curPhase = stateRef.current?.phase;
+      const inFastPhase = curPhase === 'AUCTION' || curPhase === 'LOT_RESULT';
+      const waitMs = customMs ?? (inFastPhase ? (isDesktopArena ? 250 : 300) : 1100);
+      timerId = setTimeout(() => runPoll(false), waitMs);
+    }
+
+    async function runPoll(forceFresh = false) {
+      if (!alive) return;
+      if (inFlightSeq > 0 && !forceFresh) {
+        scheduleNext(160);
+        return;
+      }
+      const mySeq = ++inFlightSeq;
       const t0 = Date.now();
-      const queryV = initialSyncDoneRef.current ? versionRef.current : 0;
-      // Force fresh read if timer hit 0 so nobody lingers waiting for lot advance
-      const deadlineNow = state?.phase === 'AUCTION'
-        ? (state.timerEndsAt ? (deadlinesRef.current.bidDeadline || state.timerEndsAt) : (deadlinesRef.current.idleDeadline || state.idleEndsAt))
-        : state?.phase === 'LOT_RESULT'
-        ? state.lotResultEndsAt
-        : state?.phase === 'ROLE_SELECTION'
-        ? (deadlinesRef.current.roleDeadline || state.roleSelectionEndsAt)
-        : null;
-      const overdue = Boolean(deadlineNow && t0 >= deadlineNow + 300);
-      const freshParam = queryV === 0 || overdue ? '&fresh=1' : '';
+      const deadlineNow = getActiveDeadlineMs();
+      const overdue = Boolean(deadlineNow && t0 >= deadlineNow + 130);
+      const isFreshReq = forceFresh || overdue || !initialSyncDoneRef.current;
+      const queryV = isFreshReq ? 0 : versionRef.current;
 
       const controller = new AbortController();
-      const abortT = setTimeout(() => controller.abort(), 4500);
+      const abortT = setTimeout(() => controller.abort(), 5000);
       try {
         const res = await fetch(
-          `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}${freshParam}`,
+          `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}${isFreshReq ? `&fresh=1&_t=${t0}` : ''}`,
           { cache: 'no-store', signal: controller.signal }
         );
         clearTimeout(abortT);
         const data = await res.json().catch(() => ({}));
         const t1 = Date.now();
+        if (!alive) return;
         if (res.status === 404) {
           if (data?.expired) {
             clearSavedGame();
-            if (alive) {
-              setState(null);
-              setRoomId(null);
-              setTeamId(null);
-              setLandingErr('Previous auction room expired due to inactivity.');
-            }
+            setState(null);
+            setRoomId(null);
+            setTeamId(null);
+            setLandingErr('Previous auction room expired due to inactivity.');
             return;
           }
           failCount += 1;
           if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(3500);
+          return scheduleNext(1600);
         }
-        if (!alive || mutatingRef.current) return scheduleNext();
         if (!res.ok || !data.ok) {
           failCount += 1;
           if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(Math.min(5000, 1200 * failCount));
+          return scheduleNext(Math.min(2400, 500 * failCount));
         }
         failCount = 0;
         initialSyncDoneRef.current = true;
         setReconnecting(false);
         if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
         if (!data.unchanged && data.state) {
-          applyNewState(data.state, null, queryV === 0 || overdue);
+          applyNewState(data.state, null, isFreshReq);
         }
+        scheduleBoundaryCheck();
         scheduleNext();
       } catch {
         clearTimeout(abortT);
+        if (!alive) return;
         failCount += 1;
-        if (alive && failCount >= 2) setReconnecting(true);
-        scheduleNext(Math.min(5000, 1200 * failCount));
+        if (failCount >= 2) setReconnecting(true);
+        scheduleNext(Math.min(2400, 500 * failCount));
+      } finally {
+        if (inFlightSeq === mySeq) inFlightSeq = 0;
       }
     }
 
-    const onVis = () => {
+    function scheduleBoundaryCheck() {
+      if (boundaryId) clearTimeout(boundaryId);
+      const dl = getActiveDeadlineMs();
+      if (!dl || !alive) return;
+      const waitMs = Math.max(40, dl - Date.now() + 130 + Math.floor(Math.random() * 110));
+      if (waitMs < 120000) {
+        boundaryId = setTimeout(() => {
+          if (alive && !document.hidden) runPoll(true);
+        }, waitMs);
+      }
+    }
+
+    const onWakeSync = () => {
       if (!document.hidden && alive) {
+        inFlightSeq = 0;
         if (timerId) clearTimeout(timerId);
-        runPoll();
+        runPoll(true);
       }
     };
-    document.addEventListener('visibilitychange', onVis);
-    runPoll();
+    document.addEventListener('visibilitychange', onWakeSync);
+    window.addEventListener('focus', onWakeSync);
+    window.addEventListener('pageshow', onWakeSync);
+    window.addEventListener('online', onWakeSync);
+    runPoll(true);
     return () => {
       alive = false;
-      document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('visibilitychange', onWakeSync);
+      window.removeEventListener('focus', onWakeSync);
+      window.removeEventListener('pageshow', onWakeSync);
+      window.removeEventListener('online', onWakeSync);
       if (timerId) clearTimeout(timerId);
+      if (boundaryId) clearTimeout(boundaryId);
     };
-  }, [roomId, teamId, state?.phase]);
+  }, [roomId, teamId, state?.phase === 'ANALYZED', isDesktopArena]);
+
+  // Reactive boundary wakeup whenever bid/idle/lotResult deadline updates (from bid tap, SSE, or poll)
+  useEffect(() => {
+    if (!roomId || !teamId || !state || state.phase === 'ANALYZED') return;
+    const d = deadlinesRef.current;
+    const dl = state.phase === 'AUCTION'
+      ? (state.timerEndsAt ? d.bidDeadline : d.idleDeadline)
+      : state.phase === 'LOT_RESULT'
+      ? d.lotResultDeadline
+      : state.phase === 'ROLE_SELECTION'
+      ? d.roleDeadline
+      : null;
+    if (!dl) return;
+    const waitMs = Math.max(30, dl - Date.now() + 130 + Math.floor(Math.random() * 110));
+    if (waitMs > 120000) return;
+    const id = setTimeout(() => {
+      if (!document.hidden) fetchStateNow(true);
+    }, waitMs);
+    return () => clearTimeout(id);
+  }, [roomId, teamId, state?.version, state?.phase, state?.lotNumber, state?.timerEndsAt, state?.idleEndsAt, state?.lotResultEndsAt]);
 
   useEffect(() => {
     const p = state?.currentPlayer;
@@ -788,23 +1047,35 @@ function AuctionGameInner() {
     return () => { alive = false; };
   }, [state?.currentPlayer?.id]);
 
-  // Silently preload the next lot's portrait & IPL stats while the current card is displayed
+  // Defer next-lot portrait & stats preloading slightly so live state & bid traffic get network priority on mobile
   useEffect(() => {
-    const nextId = state?.nextPlayerId;
-    if (!nextId) return;
-    const img = new Image();
-    img.src = `/api/auction/player-image/${encodeURIComponent(nextId)}?v=6`;
-    if (!liveStatsMap[nextId]) {
-      fetch(`/api/auction/player-stats/${encodeURIComponent(nextId)}`)
-        .then((r) => r.json())
-        .then((data) => {
-          if (data?.ok && data.stats) {
-            setLiveStatsMap((prev) => (prev[nextId] ? prev : { ...prev, [nextId]: { stats: data.stats, source: data.source } }));
-          }
-        })
-        .catch(() => {});
-    }
-  }, [state?.nextPlayerId]);
+    const rawIds = Array.isArray(state?.nextPlayerIds) && state.nextPlayerIds.length > 0
+      ? state.nextPlayerIds
+      : state?.nextPlayerId
+      ? [state.nextPlayerId]
+      : [];
+    const ids = isDesktopArena ? rawIds : rawIds.slice(0, 1);
+    if (ids.length === 0) return;
+    const t = setTimeout(() => {
+      ids.forEach((nextId) => {
+        if (!nextId) return;
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = `/api/auction/player-image/${encodeURIComponent(nextId)}?v=6`;
+        if (!liveStatsMap[nextId]) {
+          fetch(`/api/auction/player-stats/${encodeURIComponent(nextId)}`)
+            .then((r) => r.json())
+            .then((data) => {
+              if (data?.ok && data.stats) {
+                setLiveStatsMap((prev) => (prev[nextId] ? prev : { ...prev, [nextId]: { stats: data.stats, source: data.source } }));
+              }
+            })
+            .catch(() => {});
+        }
+      });
+    }, 280);
+    return () => clearTimeout(t);
+  }, [state?.nextPlayerId, state?.lotNumber, isDesktopArena]);
 
   useEffect(() => {
     if (!state) return;
@@ -814,7 +1085,6 @@ function AuctionGameInner() {
         lastLotKeyRef.current = lotKey;
         lastBidCountRef.current = 0;
         lastLeaderRef.current = null;
-        lastBeepSecRef.current = null;
       }
       const prevLeader = lastLeaderRef.current;
       const newLeader = state.highestBidderId || null;
@@ -830,6 +1100,12 @@ function AuctionGameInner() {
       }
       lastLeaderRef.current = newLeader;
     }
+    if (state.phase === 'AUCTION' && confettiRafRef.current) {
+      cancelAnimationFrame(confettiRafRef.current);
+      confettiRafRef.current = null;
+      const c = confettiRef.current;
+      c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+    }
     if (state.phase === 'LOT_RESULT' && state.lastLotOutcome) {
       const outKey = `${state.round}-${state.lotNumber}-${state.lastLotOutcome.status}`;
       if (lastOutcomeKeyRef.current !== outKey) {
@@ -838,7 +1114,11 @@ function AuctionGameInner() {
         if (out.status === 'SOLD') {
           const isBigSale = out.player?.era === 'Legend' || (out.player?.basePrice || 0) >= 2000 || (out.price || 0) >= 3500;
           playSoldSequence(isBigSale);
-          if (isBigSale) setTimeout(() => launchConfetti(85), 1820);
+          if (isBigSale) {
+            setTimeout(() => {
+              if (stateRef.current?.phase === 'LOT_RESULT') launchConfetti(85);
+            }, 1820);
+          }
         } else {
           triggerHaptic([35]);
           playTone(280, 0.14, 'sawtooth', 0.05);
@@ -852,50 +1132,20 @@ function AuctionGameInner() {
     }
   }, [state]);
 
-  useEffect(() => {
-    if (!state || state.phase !== 'ROLE_SELECTION') return;
-    let expiredFired = false;
-    const id = setInterval(() => {
-      const nowMs = Date.now();
-      setNowServerMs(nowMs);
-      const roleDeadline = deadlinesRef.current.roleDeadline || state.roleSelectionEndsAt;
-      if (!expiredFired && roleDeadline && nowMs >= roleDeadline + 250) {
-        expiredFired = true;
-        refreshState(true);
-      }
-    }, 250);
-    return () => clearInterval(id);
-  }, [state?.phase, state?.roleSelectionEndsAt]);
-
-  useEffect(() => {
-    if (!state || state.phase !== 'AUCTION') return;
-    const id = setInterval(() => {
-      const nowMs = Date.now();
-      setNowServerMs(nowMs);
-      const activeBidDeadline = deadlinesRef.current.bidDeadline;
-      if (state.timerEndsAt && activeBidDeadline && !isSyncingBid) {
-        const left = Math.max(0, activeBidDeadline - nowMs);
-        const ceil = Math.ceil(left / 1000);
-        if (left <= 4000 && ceil > 0 && ceil <= 4 && ceil !== lastBeepSecRef.current) {
-          lastBeepSecRef.current = ceil;
-          const intensity = ceil === 1 ? 1.2 : ceil === 2 ? 1.05 : 0.88;
-          playHeartbeat(intensity);
-        }
-      }
-    }, 80);
-    return () => clearInterval(id);
-  }, [state?.phase, state?.timerEndsAt, state?.idleEndsAt, state?.bidCount, isSyncingBid]);
-
   function launchConfetti(count = 110) {
     const canvas = confettiRef.current;
     if (!canvas) return;
+    if (confettiRafRef.current) cancelAnimationFrame(confettiRafRef.current);
+    const isMob = window.innerWidth <= 900;
+    const actualCount = isMob ? Math.min(26, count) : Math.min(80, count);
+    const maxFrames = isMob ? 105 : 175;
     const ctx = canvas.getContext('2d');
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
-    const pieces = Array.from({ length: count }, () => ({
+    const pieces = Array.from({ length: actualCount }, () => ({
       x: Math.random() * canvas.width, y: Math.random() * -canvas.height,
-      w: 6 + Math.random() * 6, h: 8 + Math.random() * 8,
-      vy: 2.5 + Math.random() * 3.5, vx: -1.5 + Math.random() * 3, rot: Math.random() * 360,
+      w: 6 + Math.random() * 5, h: 8 + Math.random() * 7,
+      vy: 3 + Math.random() * 3.5, vx: -1.5 + Math.random() * 3, rot: Math.random() * 360,
       color: ['#fbbf24', '#38bdf8', '#10b981', '#ec4899', '#a855f7'][Math.floor(Math.random() * 5)]
     }));
     let frames = 0;
@@ -913,10 +1163,13 @@ function AuctionGameInner() {
         ctx.restore();
         if (p.y > canvas.height) p.y = -20;
       }
-      if (++frames < 210) requestAnimationFrame(step);
-      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (++frames < maxFrames) confettiRafRef.current = requestAnimationFrame(step);
+      else {
+        confettiRafRef.current = null;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
     }
-    requestAnimationFrame(step);
+    confettiRafRef.current = requestAnimationFrame(step);
   }
 
   async function handleCreate(e) {
@@ -1151,22 +1404,7 @@ function AuctionGameInner() {
   const isLeader = displayHighestBidderId === me?.id;
   const isSkipped = me?.skippedCurrent;
   const cannotBid = state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid;
-
   const idleLimitMs = (state.rules?.idleTimerSeconds || 15) * 1000;
-  const isBidClock = Boolean(state.timerEndsAt) || isSyncingBid || optActive;
-  const activeBidDeadline = deadlinesRef.current.bidDeadline || state.timerEndsAt;
-  const activeIdleDeadline = deadlinesRef.current.idleDeadline || state.idleEndsAt;
-  const msLeft = isSyncingBid || optActive
-    ? 10000
-    : state.timerEndsAt
-    ? Math.max(0, activeBidDeadline - nowServerMs)
-    : state.idleEndsAt
-    ? Math.max(0, activeIdleDeadline - nowServerMs)
-    : idleLimitMs;
-  const timerPct = isBidClock
-    ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
-    : Math.max(0, Math.min(100, (msLeft / idleLimitMs) * 100));
-  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 5000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 
@@ -1380,7 +1618,7 @@ function AuctionGameInner() {
 
       {(state.phase === 'AUCTION' || state.phase === 'LOT_RESULT') && p && (
         <section className={`ag-arena-shell ${isBigLotSale ? 'is-rgb-party' : ''}`}>
-          {isBigLotSale && (
+          {isDesktopArena && isBigLotSale && (
             <div className="ag-rgb-lights" aria-hidden="true">
               <span className="ag-rgb-beam b1" />
               <span className="ag-rgb-beam b2" />
@@ -1388,17 +1626,19 @@ function AuctionGameInner() {
             </div>
           )}
 
-          {/* Mobile/Tablet compact 2-column bench (exact active seats only) */}
-          <div className="ag-mob-bench-wrap">
-            <MobileTeamsBench
-              teams={displayTeams}
-              myTeamId={teamId}
-              highestBidderId={displayHighestBidderId}
-              selectedTeamId={modalTeamId}
-              isOverseasLot={Boolean(p.isOverseas)}
-              onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
-            />
-          </div>
+          {/* Mobile/Tablet compact 2-column bench (mounted only on mobile/tablet so zero wasted desktop SVG DOM) */}
+          {!isDesktopArena && (
+            <div className="ag-mob-bench-wrap">
+              <MobileTeamsBench
+                teams={displayTeams}
+                myTeamId={teamId}
+                highestBidderId={displayHighestBidderId}
+                selectedTeamId={modalTeamId}
+                isOverseasLot={Boolean(p.isOverseas)}
+                onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
+              />
+            </div>
+          )}
 
           {/* Desktop 3-Column Arena: Left Round Pods | Large Center Player & Trivia Cards | Right Round Pods */}
           {(() => {
@@ -1410,16 +1650,18 @@ function AuctionGameInner() {
 
             return (
               <div className="ag-horseshoe-stage">
-                <RoundTablePodsColumn
-                  teams={leftPods}
-                  side="left"
-                  myTeamId={teamId}
-                  highestBidderId={displayHighestBidderId}
-                  selectedTeamId={modalTeamId}
-                  isOverseasLot={Boolean(p.isOverseas)}
-                  totalActiveCount={activePods.length}
-                  onSelectTeam={toggleTeam}
-                />
+                {isDesktopArena && (
+                  <RoundTablePodsColumn
+                    teams={leftPods}
+                    side="left"
+                    myTeamId={teamId}
+                    highestBidderId={displayHighestBidderId}
+                    selectedTeamId={modalTeamId}
+                    isOverseasLot={Boolean(p.isOverseas)}
+                    totalActiveCount={activePods.length}
+                    onSelectTeam={toggleTeam}
+                  />
+                )}
 
                 <div className="ag-center-duo">
               <div className={`ag-card ag-game-card ${isBigLotSale ? 'is-mega-card' : ''}`}>
@@ -1460,7 +1702,7 @@ function AuctionGameInner() {
 
                   <div className="ag-centerpiece">
                     <div className="ag-portrait">
-                      <img key={p.id} src={`/api/auction/player-image/${encodeURIComponent(p.id)}?v=6`} alt={p.name} />
+                      <img key={p.id} decoding="async" fetchPriority="high" src={`/api/auction/player-image/${encodeURIComponent(p.id)}?v=6`} alt={p.name} />
                     </div>
                     <div className="ag-player-meta">
                       <h2 className="ag-player-name">{p.name}</h2>
@@ -1509,21 +1751,16 @@ function AuctionGameInner() {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', marginBottom: 5 }}>
-                    <span className="ag-muted">
-                      {isSyncingBid
-                        ? 'Locking bid...'
-                        : isBidClock
-                        ? (msLeft === 0 ? 'Settling lot...' : 'Going once, going twice...')
-                        : 'Waiting for opening bid'}
-                    </span>
-                    <strong style={{ fontFamily: 'ui-monospace, monospace', color: urgent ? '#f87171' : '#fbbf24' }}>
-                      {isBidClock ? `${(msLeft / 1000).toFixed(1)}s` : formatClock(msLeft)}
-                    </strong>
-                  </div>
-                  <div className="ag-timer-track">
-                    <div className={`ag-timer-fill ${urgent ? 'urgent' : ''}`} style={{ width: `${timerPct}%` }} />
-                  </div>
+                  <AuctionCountdownBar
+                    phase={state.phase}
+                    hasTimer={Boolean(state.timerEndsAt)}
+                    isSyncingBid={isSyncingBid}
+                    optActive={optActive}
+                    idleLimitMs={idleLimitMs}
+                    deadlinesRef={deadlinesRef}
+                    bidCount={state.bidCount || 0}
+                    onHeartbeat={playHeartbeat}
+                  />
                 </div>
 
                 {isSpectator ? (
@@ -1568,19 +1805,21 @@ function AuctionGameInner() {
                 )}
               </div>
 
-                  <CollectorTriviaCard key={`spot-${p.id}`} player={p} />
+                  {isDesktopArena && <CollectorTriviaCard key={`spot-${p.id}`} player={p} />}
                 </div>
 
-                <RoundTablePodsColumn
-                  teams={rightPods}
-                  side="right"
-                  myTeamId={teamId}
-                  highestBidderId={displayHighestBidderId}
-                  selectedTeamId={modalTeamId}
-                  isOverseasLot={Boolean(p.isOverseas)}
-                  totalActiveCount={activePods.length}
-                  onSelectTeam={toggleTeam}
-                />
+                {isDesktopArena && (
+                  <RoundTablePodsColumn
+                    teams={rightPods}
+                    side="right"
+                    myTeamId={teamId}
+                    highestBidderId={displayHighestBidderId}
+                    selectedTeamId={modalTeamId}
+                    isOverseasLot={Boolean(p.isOverseas)}
+                    totalActiveCount={activePods.length}
+                    onSelectTeam={toggleTeam}
+                  />
+                )}
               </div>
             );
           })()}
@@ -1588,9 +1827,7 @@ function AuctionGameInner() {
       )}
 
       {state.phase === 'ROLE_SELECTION' && (() => {
-        const activeRoleDeadline = deadlinesRef.current.roleDeadline || state.roleSelectionEndsAt;
-        const roleMsLeft = activeRoleDeadline ? Math.max(0, activeRoleDeadline - nowServerMs) : 0;
-        const roleUrgent = Boolean(activeRoleDeadline && roleMsLeft <= 15000);
+        const activeRoleDeadline = deadlinesRef.current.roleDeadline || (state.roleSelectionEndsAt ? state.roleSelectionEndsAt - serverOffsetRef.current : null);
         const meLockedAuto = Boolean(me?.roles?.confirmed && me?.roles?.autoAssigned);
         const draftVal = (k) => (meLockedAuto ? (me.roles?.[k] || '') : rolesDraft[k]);
 
@@ -1599,16 +1836,7 @@ function AuctionGameInner() {
           <div className="ag-card" style={{ padding: 24 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div className="ag-tag ag-tag-cyan">AUCTION COMPLETE</div>
-              {activeRoleDeadline ? (
-                <div className={`ag-role-timer ${roleUrgent ? 'is-urgent' : ''}`}>
-                  <span>⏱ Auto-Random in</span>
-                  <strong>{formatClock(roleMsLeft)}</strong>
-                </div>
-              ) : (
-                <div className="ag-role-timer is-done">
-                  <strong>✓ All Roles Locked</strong>
-                </div>
-              )}
+              <RoleCountdownPill roleDeadline={activeRoleDeadline} onExpired={() => fetchStateNow(true)} />
             </div>
             <h2 style={{ margin: '8px 0 6px' }}>Select Captain, Wicketkeeper &amp; Impact Player</h2>
             <p className="ag-muted">
@@ -1789,9 +2017,7 @@ function AuctionGameInner() {
                       Total Score: {winner.totalScore} / {maxScore} • Avg Rating: {winner.averageScore} / 100
                     </div>
                     {state.expiresAt && (
-                      <div className="ag-verdict-score-pill" style={{ background: 'rgba(15, 23, 42, 0.78)', borderColor: 'rgba(148, 163, 184, 0.3)', color: '#cbd5e1' }}>
-                        Auto-clears in {formatClock(Math.max(0, (deadlinesRef.current.expiresDeadline || state.expiresAt) - nowServerMs))}
-                      </div>
+                      <VerdictExpiryPill expiresDeadline={deadlinesRef.current.expiresDeadline || state.expiresAt} />
                     )}
                     {state.analysis.season && (
                       <>
@@ -1813,9 +2039,7 @@ function AuctionGameInner() {
                   <div className="ag-tag">AUCTION CONCLUDED</div>
                   <h2>No Qualified Winner</h2>
                   {state.expiresAt && (
-                    <div className="ag-verdict-score-pill" style={{ background: 'rgba(15, 23, 42, 0.78)', borderColor: 'rgba(148, 163, 184, 0.3)', color: '#cbd5e1', marginTop: 8 }}>
-                      Auto-clears in {formatClock(Math.max(0, (deadlinesRef.current.expiresDeadline || state.expiresAt) - nowServerMs))}
-                    </div>
+                    <VerdictExpiryPill expiresDeadline={deadlinesRef.current.expiresDeadline || state.expiresAt} />
                   )}
                 </>
               )}

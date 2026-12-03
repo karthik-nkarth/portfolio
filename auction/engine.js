@@ -980,16 +980,31 @@ function compareSerializedSquadPlayers(a, b) {
   return String(a?.name || '').localeCompare(String(b?.name || ''));
 }
 
-function serializePlayerPublic(player, includeRatings = false) {
+const SCOUTING_CACHE = new Map();
+
+function getCachedScouting(player) {
+  if (!player?.id) return buildPlayerScoutingProfile(player);
+  let entry = SCOUTING_CACHE.get(player.id);
+  if (!entry || entry.statsRef !== player.stats) {
+    entry = { statsRef: player.stats, profile: buildPlayerScoutingProfile(player) };
+    SCOUTING_CACHE.set(player.id, entry);
+  }
+  return entry.profile;
+}
+
+function serializePlayerPublic(player, includeRatings = false, includeSpotlight = true) {
   if (!player) return null;
-  const scouting = buildPlayerScoutingProfile(player);
+  const scouting = getCachedScouting(player);
   const base = {
     id: player.id, name: player.name, country: player.country, isOverseas: player.isOverseas,
     era: player.era, role: player.role, battingStyle: player.battingStyle, bowlingStyle: player.bowlingStyle,
     battingPosition: player.battingPosition, bowlingType: player.bowlingType,
-    roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag, scoutSpotlight: scouting.scoutSpotlight,
+    roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag,
     stats: player.stats, basePrice: player.basePrice, boughtPrice: player.boughtPrice ?? null, boughtRound: player.boughtRound ?? null
   };
+  if (includeSpotlight) {
+    base.scoutSpotlight = scouting.scoutSpotlight;
+  }
   if (includeRatings) {
     base.ratings = player.ratings;
   }
@@ -1003,14 +1018,18 @@ export function serializeRoom(room, viewerTeamId = null) {
   const cp = getPlayerById(room.currentPlayerId);
   const outcomePlayer = room.lastLotOutcome ? getPlayerById(room.lastLotOutcome.playerId) : null;
 
-  let nextPlayerId = null;
+  const nextPlayerIds = [];
   if ((room.phase === 'AUCTION' || room.phase === 'LOT_RESULT') && Array.isArray(room.poolIds)) {
-    if (room.lotIndex + 1 < room.poolIds.length) {
-      nextPlayerId = room.poolIds[room.lotIndex + 1];
-    } else if (room.round === 1 && Array.isArray(room.unsoldIds) && room.unsoldIds.length > 0) {
-      nextPlayerId = room.unsoldIds[0];
+    for (let offset = 1; offset <= 2; offset++) {
+      if (room.lotIndex + offset < room.poolIds.length) {
+        nextPlayerIds.push(room.poolIds[room.lotIndex + offset]);
+      } else if (room.round === 1 && Array.isArray(room.unsoldIds)) {
+        const uIdx = room.lotIndex + offset - room.poolIds.length;
+        if (uIdx >= 0 && uIdx < room.unsoldIds.length) nextPlayerIds.push(room.unsoldIds[uIdx]);
+      }
     }
   }
+  const nextPlayerId = nextPlayerIds[0] || null;
 
   return {
     version: room.version || 1,
@@ -1023,8 +1042,9 @@ export function serializeRoom(room, viewerTeamId = null) {
     totalLotsInRound: room.poolIds?.length || 0,
     unsoldCount: room.unsoldIds?.length || 0,
     totalDatabasePlayers: ALL_PLAYERS.length,
-    currentPlayer: serializePlayerPublic(cp, revealRatings),
+    currentPlayer: serializePlayerPublic(cp, revealRatings, true),
     nextPlayerId,
+    nextPlayerIds,
     highestBid: room.highestBid,
     highestBidderId: room.highestBidderId,
     highestBidderName: room.teams.find((t) => t.id === room.highestBidderId)?.name || null,
@@ -1041,7 +1061,7 @@ export function serializeRoom(room, viewerTeamId = null) {
     skippedTeamIds: room.skippedTeamIds || [],
     bidHistory: room.bidHistory || [],
     lastLotOutcome: room.lastLotOutcome
-      ? { ...room.lastLotOutcome, player: serializePlayerPublic(outcomePlayer, revealRatings) }
+      ? { ...room.lastLotOutcome, player: serializePlayerPublic(outcomePlayer, revealRatings, false) }
       : null,
     analysis: room.analysis,
     finishedAt: room.finishedAt || null,
@@ -1061,7 +1081,7 @@ export function serializeRoom(room, viewerTeamId = null) {
       purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
       squadCount: t.squad?.length || 0, overseasCount: t.overseasCount,
       squad: (t.squad || [])
-        .map((e) => serializePlayerPublic(hydrateSquadEntry(e), revealRatings))
+        .map((e) => serializePlayerPublic(hydrateSquadEntry(e), revealRatings, false))
         .filter(Boolean)
         .sort(compareSerializedSquadPlayers),
       roles: t.roles, currentLotBid: t.currentLotBid, currentLotStep: t.currentLotStep || null,
@@ -1291,37 +1311,59 @@ export function createAuctionService(getDb, options = {}) {
       }
 
       const ref = db.collection(COLLECTION).doc(roomId);
+      const isContentionErr = (err) =>
+        err?.code === 10 || err?.code === 4 || /aborted|contention|concurrent|deadline/i.test(err?.message || '');
+
+      const execTx = () => db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return { error: 'Room not found.', status: 404 };
+        const room = snap.data();
+        if (room.expiresAt && Date.now() >= room.expiresAt) {
+          tx.delete(ref);
+          return { error: 'Room expired due to inactivity.', status: 404, expired: true, _evict: true };
+        }
+        const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
+        const res = mutator(room);
+        if (res?.error) {
+          if (timeChanged) {
+            refreshExpiry(room);
+            tx.set(ref, room);
+          }
+          return res;
+        }
+        if (res?.deleteRoom) {
+          tx.delete(ref);
+          return { deleted: true, _evict: true };
+        }
+        if (!res?.noBump) {
+          room.version = (room.version || 0) + 1;
+          refreshExpiry(room);
+        } else if (timeChanged) {
+          refreshExpiry(room);
+        }
+        if (!res?.noBump || timeChanged) tx.set(ref, room);
+        return { room };
+      });
+
       try {
-        const out = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(ref);
-          if (!snap.exists) return { error: 'Room not found.', status: 404 };
-          const room = snap.data();
-          if (room.expiresAt && Date.now() >= room.expiresAt) {
-            tx.delete(ref);
-            return { error: 'Room expired due to inactivity.', status: 404, expired: true, _evict: true };
+        let out;
+        try {
+          out = await execTx();
+        } catch (firstErr) {
+          if (!isContentionErr(firstErr)) throw firstErr;
+          // Back off briefly (30-80ms) once, then retry OR gracefully return the winner's committed room
+          await new Promise((r) => setTimeout(r, 30 + Math.floor(Math.random() * 50)));
+          try {
+            out = await execTx();
+          } catch (retryErr) {
+            if (!isContentionErr(retryErr)) throw retryErr;
+            const latestSnap = await ref.get();
+            if (!latestSnap.exists) return { error: 'Room not found.', status: 404 };
+            const latestRoom = latestSnap.data();
+            cacheRoom(latestRoom);
+            return { room: latestRoom };
           }
-          const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
-          const res = mutator(room);
-          if (res?.error) {
-            if (timeChanged) {
-              refreshExpiry(room);
-              tx.set(ref, room);
-            }
-            return res;
-          }
-          if (res?.deleteRoom) {
-            tx.delete(ref);
-            return { deleted: true, _evict: true };
-          }
-          if (!res?.noBump) {
-            room.version = (room.version || 0) + 1;
-            refreshExpiry(room);
-          } else if (timeChanged) {
-            refreshExpiry(room);
-          }
-          if (!res?.noBump || timeChanged) tx.set(ref, room);
-          return { room };
-        });
+        }
         if (out?._evict) {
           evictLocalRoom(roomId);
           delete out._evict;
@@ -1800,10 +1842,15 @@ export function createAuctionService(getDb, options = {}) {
 
     let room = null;
     const cached = roomCache.get(roomId);
-    // Keep cache ultra-short (250ms) across all phases so frozen/multi Vercel lambdas never trap clients on older cards
-    const maxCacheAgeMs = fresh ? 0 : 250;
+    // Short cache (120ms) only for warm repeat polls when version matches; bypass completely on fresh=1 or newer clientVersion
+    const maxCacheAgeMs = fresh ? 0 : 120;
+    const cacheFreshEnough = Boolean(
+      cached &&
+      now - cached.cachedAt < maxCacheAgeMs &&
+      (!clientVersion || cached.room.version >= Number(clientVersion))
+    );
 
-    if (!fresh && cached && now - cached.cachedAt < maxCacheAgeMs) {
+    if (cacheFreshEnough) {
       room = cached.room;
     } else {
       try {
