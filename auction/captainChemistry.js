@@ -29,7 +29,6 @@ const CAPTAIN_CHEMISTRY_MAP = {
     hussey: { delta: { topOrderBatting: 3 }, note: 'Mr. Cricket 733-run peak opening under Dhoni' },
     bollinger: { delta: { paceBowling: 3 }, note: '2x title-winning left-arm pace under Dhoni' },
     rahane: { delta: { topOrderBatting: 2, middleOrderBatting: 2 }, note: '172 SR 2.0 reinvention under Dhoni' },
-    badrinath: { delta: { middleOrderBatting: 2 }, note: 'CSK crisis anchor role under Dhoni' },
     jadhav: { delta: { middleOrderBatting: -4, lowerOrderBatting: -3 }, note: '2020 CSK middle/death slowdown under Dhoni' },
     stokes: { delta: { middleOrderBatting: -3 }, note: 'Disrupted injury/form spell under Dhoni' },
     flintoff: { delta: { middleOrderBatting: -2, paceBowling: -2 }, note: 'Short 2009 struggle under Dhoni' },
@@ -201,7 +200,6 @@ const CAPTAIN_CHEMISTRY_MAP = {
   },
   kumble: {
     kallis: { delta: { topOrderBatting: 3, paceBowling: 2 }, note: 'Classical RCB anchor & seam under Kumble' },
-    dravid: { delta: { topOrderBatting: 3 }, note: 'Steady leadership tandem with Kumble' },
     steyn: { delta: { paceBowling: 3 }, note: 'Ferocious 2009–10 RCB pace duo with Kumble' },
     pandey: { delta: { middleOrderBatting: 3 }, note: 'First Indian IPL centurion backed by Kumble' },
     vinay: { delta: { paceBowling: 3 }, note: 'Smart seam & cutters under Kumble' },

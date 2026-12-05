@@ -175,10 +175,30 @@ export function createAuctionRouter(getDb) {
   router.post('/skip', async (req, res) => {
     try {
       const result = await service.skipLot(req.body || {});
-      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      if (result.error) return res.status(400).json({ ok: false, error: result.error, state: result.latestRoom ? serializeRoom(result.latestRoom, req.body?.teamId) : undefined });
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to skip lot.' });
+    }
+  });
+
+  router.post('/pause', async (req, res) => {
+    try {
+      const result = await service.togglePause(req.body || {});
+      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to update pause state.' });
+    }
+  });
+
+  router.get('/analytics/unsold', async (_req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const report = await service.getUnsoldAnalytics();
+      res.json({ ok: true, ...report });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to load unsold player analytics.' });
     }
   });
 

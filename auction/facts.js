@@ -61,7 +61,10 @@ const CURATED_PLAYER_FACTS = {
   iyer: 'Only captain to guide multiple franchises to IPL Finals (DC 2020, KKR 2024 Champions, PBKS 2025 Final) while starring with nearly 500 runs in 2026.',
   hazlewood: 'Precision new-ball and hard-length Australian quick who anchored RCB’s 2025–26 championship bowling attack.',
   klass: 'Smacks spinners out of the park from ball one — boasts one of the highest strike rates against spin in IPL history.',
-  pooran: 'Scored a sensational 15-ball fifty for LSG and crushes pace and spin equally in middle & death overs.'
+  pooran: 'Scored a sensational 15-ball fifty for LSG and crushes pace and spin equally in middle & death overs.',
+  natarajan: 'Famed as India’s left-arm death yorker specialist — nailed pinpoint blockhole deliveries across SRH’s 2020 & 2024 surges.',
+  naman_d: 'Lit up Mumbai Indians’ middle order with clean 174+ SR ball-striking and clutch powerplay/death boundaries.',
+  ramandeep: 'Starred in KKR’s 2024 title triumph with fearless 180+ SR finishing cameos and athletic boundary fielding.'
 };
 
 export function getPlayerFunFact(player) {

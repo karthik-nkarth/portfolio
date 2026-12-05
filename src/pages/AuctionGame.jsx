@@ -3,7 +3,7 @@ import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../
 import TournamentSimModal from '../components/TournamentSimModal';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.27';
+const APP_VERSION = 'v1.28';
 
 function useIsDesktopArena() {
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -139,10 +139,13 @@ function formatClock(ms) {
 
 function AuctionCountdownBar({
   phase,
+  paused,
   hasTimer,
   isSyncingBid,
   optActive,
   idleLimitMs,
+  frozenTimerMs,
+  frozenIdleMs,
   deadlinesRef,
   bidCount,
   onHeartbeat
@@ -155,7 +158,7 @@ function AuctionCountdownBar({
   }, [bidCount, hasTimer, phase]);
 
   useEffect(() => {
-    if (phase !== 'AUCTION' && phase !== 'LOT_RESULT') return;
+    if (paused || (phase !== 'AUCTION' && phase !== 'LOT_RESULT')) return;
     setTickNow(Date.now());
     const id = setInterval(() => {
       const nowMs = Date.now();
@@ -172,11 +175,13 @@ function AuctionCountdownBar({
       }
     }, 90);
     return () => clearInterval(id);
-  }, [phase, hasTimer, bidCount, isSyncingBid]);
+  }, [paused, phase, hasTimer, bidCount, isSyncingBid]);
 
   const d = deadlinesRef.current;
-  const isBidClock = Boolean(hasTimer) || isSyncingBid || optActive;
-  const msLeft = isSyncingBid || optActive
+  const isBidClock = Boolean(hasTimer) || (!paused && (isSyncingBid || optActive)) || (paused && frozenTimerMs != null);
+  const msLeft = paused
+    ? (frozenTimerMs != null ? frozenTimerMs : frozenIdleMs != null ? frozenIdleMs : idleLimitMs)
+    : isSyncingBid || optActive
     ? 10000
     : hasTimer && d.bidDeadline
     ? Math.max(0, d.bidDeadline - tickNow)
@@ -186,19 +191,21 @@ function AuctionCountdownBar({
   const timerPct = isBidClock
     ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
     : Math.max(0, Math.min(100, (msLeft / idleLimitMs) * 100));
-  const urgent = isBidClock ? msLeft <= 3500 : msLeft <= 5000;
+  const urgent = !paused && (isBidClock ? msLeft <= 3500 : msLeft <= 5000);
 
   return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', marginBottom: 5 }}>
         <span className="ag-muted">
-          {isSyncingBid
+          {paused
+            ? '⏸ Paused by host'
+            : isSyncingBid
             ? 'Locking bid...'
             : isBidClock
             ? (msLeft === 0 ? 'Settling lot...' : 'Going once, going twice...')
             : 'Waiting for opening bid'}
         </span>
-        <strong style={{ fontFamily: 'ui-monospace, monospace', color: urgent ? '#f87171' : '#fbbf24' }}>
+        <strong style={{ fontFamily: 'ui-monospace, monospace', color: paused ? '#7dd3fc' : urgent ? '#f87171' : '#fbbf24' }}>
           {isBidClock ? `${(msLeft / 1000).toFixed(1)}s` : formatClock(msLeft)}
         </strong>
       </div>
@@ -209,14 +216,14 @@ function AuctionCountdownBar({
   );
 }
 
-function RoleCountdownPill({ roleDeadline, onExpired }) {
+function RoleCountdownPill({ roleDeadline, paused, frozenRoleMs, onExpired }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const firedRef = useRef(false);
 
   useEffect(() => {
     firedRef.current = false;
     setNowMs(Date.now());
-    if (!roleDeadline) return;
+    if (paused || !roleDeadline) return;
     const id = setInterval(() => {
       const cur = Date.now();
       setNowMs(cur);
@@ -226,8 +233,16 @@ function RoleCountdownPill({ roleDeadline, onExpired }) {
       }
     }, 250);
     return () => clearInterval(id);
-  }, [roleDeadline]);
+  }, [paused, roleDeadline]);
 
+  if (paused) {
+    return (
+      <div className="ag-role-timer">
+        <span>⏸ Paused</span>
+        <strong>{frozenRoleMs != null ? formatClock(frozenRoleMs) : '--:--'}</strong>
+      </div>
+    );
+  }
   if (!roleDeadline) {
     return (
       <div className="ag-role-timer is-done">
@@ -1014,7 +1029,7 @@ function AuctionGameInner() {
 
   // Reactive boundary wakeup whenever bid/idle/lotResult deadline updates (from bid tap, SSE, or poll)
   useEffect(() => {
-    if (!roomId || !teamId || !state || state.phase === 'ANALYZED') return;
+    if (!roomId || !teamId || !state || state.paused || state.phase === 'ANALYZED') return;
     const d = deadlinesRef.current;
     const dl = state.phase === 'AUCTION'
       ? (state.timerEndsAt ? d.bidDeadline : d.idleDeadline)
@@ -1291,6 +1306,17 @@ function AuctionGameInner() {
     } else applyNewState(res.state, null, true);
   }
 
+  async function handleTogglePause() {
+    if (!roomId || !teamId) return;
+    const res = await apiPost('/pause', { roomId, teamId, pause: !state?.paused });
+    if (res.ok && res.state) {
+      applyNewState(res.state, null, true);
+    } else if (res.error) {
+      setBidErr(res.error);
+      setTimeout(() => setBidErr(''), 3000);
+    }
+  }
+
   async function handleAnalyze() {
     const res = await apiPost('/analyze', { roomId, teamId });
     if (!res.ok) {
@@ -1404,7 +1430,9 @@ function AuctionGameInner() {
 
   const isLeader = displayHighestBidderId === me?.id;
   const isSkipped = me?.skippedCurrent;
-  const cannotBid = state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid;
+  const isPaused = Boolean(state.paused);
+  const canHostPause = Boolean(me?.isHost && ['AUCTION', 'LOT_RESULT', 'ROLE_SELECTION'].includes(state.phase));
+  const cannotBid = isPaused || state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid;
   const idleLimitMs = (state.rules?.idleTimerSeconds || 15) * 1000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
@@ -1466,6 +1494,16 @@ function AuctionGameInner() {
             </button>
           </div>
           <div className="ag-topbar-utils-mob">
+            {canHostPause && (
+              <button
+                type="button"
+                className={`ag-pause-pill ${isPaused ? 'is-paused' : ''}`}
+                onClick={handleTogglePause}
+                title={isPaused ? 'Resume Auction' : 'Pause Auction for everyone'}
+              >
+                {isPaused ? '▶ Resume' : '⏸ Pause'}
+              </button>
+            )}
             {pingMs !== null && (
               <span className="ag-ping-chip" style={{ color: pingMs < 450 ? '#6ee7b7' : '#fbbf24' }}>
                 {pingMs}ms
@@ -1532,6 +1570,16 @@ function AuctionGameInner() {
             <span className="ag-muted-xs" style={{ fontFamily: 'ui-monospace, monospace', color: pingMs < 450 ? '#6ee7b7' : '#fbbf24' }}>
               {pingMs}ms
             </span>
+          )}
+          {canHostPause && (
+            <button
+              type="button"
+              className={`ag-pause-pill ${isPaused ? 'is-paused' : ''}`}
+              onClick={handleTogglePause}
+              title={isPaused ? 'Resume Auction for all players' : 'Pause Auction for short break / emergency'}
+            >
+              {isPaused ? '▶ Resume Game' : '⏸ Pause'}
+            </button>
           )}
           <button
             type="button"
@@ -1666,7 +1714,27 @@ function AuctionGameInner() {
 
                 <div className="ag-center-duo">
               <div className={`ag-card ag-game-card ${isBigLotSale ? 'is-mega-card' : ''}`}>
-                {lotOutcome && (
+                {isPaused && (
+                  <div className="ag-overlay ag-pause-overlay">
+                    <div className="ag-pause-badge">⏸ AUCTION PAUSED</div>
+                    <h3 style={{ margin: '4px 0 2px', color: '#f8fafc' }}>
+                      Paused by Host ({state.pauseInfo?.byTeamName || 'Creator'})
+                    </h3>
+                    <p className="ag-muted" style={{ maxWidth: 320, margin: '0 auto 10px' }}>
+                      Short break / timeout active — all countdown timers and bids are frozen at the exact same second for every player.
+                    </p>
+                    {me?.isHost ? (
+                      <button type="button" className="ag-btn ag-btn-gold ag-btn-lg" onClick={handleTogglePause}>
+                        ▶ Resume Auction
+                      </button>
+                    ) : (
+                      <div className="ag-muted-xs" style={{ color: '#7dd3fc', fontWeight: 700 }}>
+                        Waiting for host to resume...
+                      </div>
+                    )}
+                  </div>
+                )}
+                {!isPaused && lotOutcome && (
                   <div className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
                     {lotOutcome.status === 'SOLD' && <WoodMalletSvg />}
                     <div className={`ag-stamp ${lotOutcome.status === 'SOLD' ? 'sold' : 'unsold'}`}>
@@ -1754,10 +1822,13 @@ function AuctionGameInner() {
 
                   <AuctionCountdownBar
                     phase={state.phase}
-                    hasTimer={Boolean(state.timerEndsAt)}
+                    paused={isPaused}
+                    hasTimer={Boolean(state.timerEndsAt) || state.timerMsLeft != null}
                     isSyncingBid={isSyncingBid}
                     optActive={optActive}
                     idleLimitMs={idleLimitMs}
+                    frozenTimerMs={state.timerMsLeft}
+                    frozenIdleMs={state.idleMsLeft}
                     deadlinesRef={deadlinesRef}
                     bidCount={state.bidCount || 0}
                     onHeartbeat={playHeartbeat}
@@ -1790,7 +1861,7 @@ function AuctionGameInner() {
                       <button
                         type="button"
                         className="ag-btn ag-btn-danger-outline ag-skip-btn"
-                        disabled={state.phase !== 'AUCTION' || isLeader || isSkipped}
+                        disabled={isPaused || state.phase !== 'AUCTION' || isLeader || isSkipped}
                         onClick={handleSkip}
                       >
                         SKIP ❌
@@ -1853,8 +1924,23 @@ function AuctionGameInner() {
           <div className="ag-card" style={{ padding: 24 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div className="ag-tag ag-tag-cyan">AUCTION COMPLETE</div>
-              <RoleCountdownPill roleDeadline={activeRoleDeadline} onExpired={() => fetchStateNow(true)} />
+              <RoleCountdownPill
+                roleDeadline={activeRoleDeadline}
+                paused={isPaused}
+                frozenRoleMs={state.roleSelectionMsLeft}
+                onExpired={() => fetchStateNow(true)}
+              />
             </div>
+            {isPaused && (
+              <div className="ag-pause-banner">
+                <span>⏸ <strong>Game Paused by Host ({state.pauseInfo?.byTeamName || 'Creator'})</strong> — role timer is frozen.</span>
+                {me?.isHost && (
+                  <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={handleTogglePause}>
+                    ▶ Resume
+                  </button>
+                )}
+              </div>
+            )}
             <h2 style={{ margin: '8px 0 6px' }}>Select Captain, Wicketkeeper &amp; Impact Player</h2>
             <p className="ag-muted">
               Choose your Captain, Wicketkeeper, and Impact Player within <strong>1m 30s</strong> — if time runs out, random players will be assigned automatically!
@@ -1907,12 +1993,12 @@ function AuctionGameInner() {
             {!isSpectator && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'center', padding: 16, borderRadius: 14, background: 'rgba(245, 158, 11, 0.06)', border: '1px dashed rgba(245, 158, 11, 0.35)' }}>
                 {!me?.disqualified && (me?.squadCount || 0) >= 12 && !meLockedAuto && (
-                  <button type="button" className="ag-btn ag-btn-cyan" onClick={handleLockRoles}>Lock In My Roles</button>
+                  <button type="button" className="ag-btn ag-btn-cyan" disabled={isPaused} onClick={handleLockRoles}>Lock In My Roles</button>
                 )}
                 <button
                   type="button"
                   className="ag-btn ag-btn-gold ag-btn-xl"
-                  disabled={state.teams.some((t) => !t.quit && !t.disqualified && t.squadCount >= 12 && !t.roles.confirmed)}
+                  disabled={isPaused || state.teams.some((t) => !t.quit && !t.disqualified && t.squadCount >= 12 && !t.roles.confirmed)}
                   onClick={handleAnalyze}
                 >
                   ⚡ ANALYZE ALL TEAMS &amp; DECLARE WINNER
