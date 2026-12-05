@@ -22,7 +22,7 @@ const ANALYTICS_COLLECTION = 'auction_analytics';
 const ANALYTICS_DOC_ID = 'unsold_players';
 
 const PLAYER_MAP = new Map(ALL_PLAYERS.map((p) => [p.id, p]));
-const memoryUnsoldAnalytics = { totalCompletedGames: 0, updatedAt: null, players: {} };
+const memoryUnsoldAnalytics = { games: 0, counts: {} };
 
 const TEAM_THEMES = [
   { color: '#f59e0b', label: 'Royal Gold' },
@@ -1059,6 +1059,7 @@ export function serializeRoom(room, viewerTeamId = null) {
     currentPlayer: serializePlayerPublic(cp, revealRatings, true),
     nextPlayerId,
     nextPlayerIds,
+    nextPlayers: nextPlayerIds.map((id) => serializePlayerPublic(getPlayerById(id), revealRatings, true)).filter(Boolean),
     highestBid: room.highestBid,
     highestBidderId: room.highestBidderId,
     highestBidderName: room.teams.find((t) => t.id === room.highestBidderId)?.name || null,
@@ -1290,6 +1291,7 @@ export function createAuctionService(getDb, options = {}) {
 
   async function persistUnsoldStats(db, room) {
     try {
+      // Final set of all players bought across both Round 1 & Round 2
       const boughtSet = new Set();
       for (const t of room.teams || []) {
         for (const entry of t.squad || []) {
@@ -1303,57 +1305,37 @@ export function createAuctionService(getDb, options = {}) {
             : (room.poolIds || []).slice(0, Math.max(0, (room.lotIndex ?? -1) + 1))
         )
       ).filter(Boolean);
-      if (presented.length === 0) return;
 
-      const unsoldInGame = new Set(presented.filter((id) => !boughtSet.has(id)));
-      const nowIso = new Date().toISOString();
+      // Count only players that came up during the auction and were NEVER picked by the end of the game
+      const unpickedNames = [];
+      for (const pid of presented) {
+        if (!boughtSet.has(pid)) {
+          const pl = PLAYER_MAP.get(pid);
+          if (pl?.name) unpickedNames.push(pl.name);
+        }
+      }
+      if (unpickedNames.length === 0) return;
 
       const applyIntoDoc = (docData) => {
-        const next = {
-          totalCompletedGames: (docData?.totalCompletedGames || 0) + 1,
-          updatedAt: nowIso,
-          players: { ...(docData?.players || {}) }
-        };
-        for (const pid of presented) {
-          const pl = PLAYER_MAP.get(pid);
-          if (!pl) continue;
-          const prev = next.players[pid] || {
-            id: pl.id,
-            name: pl.name,
-            role: pl.role,
-            country: pl.country,
-            era: pl.era,
-            basePrice: pl.basePrice,
-            timesPresented: 0,
-            timesUnsold: 0,
-            lastUnsoldAt: null
-          };
-          const wasUnsold = unsoldInGame.has(pid);
-          next.players[pid] = {
-            ...prev,
-            name: pl.name,
-            role: pl.role,
-            country: pl.country,
-            era: pl.era,
-            basePrice: pl.basePrice,
-            timesPresented: (prev.timesPresented || 0) + 1,
-            timesUnsold: (prev.timesUnsold || 0) + (wasUnsold ? 1 : 0),
-            lastUnsoldAt: wasUnsold ? nowIso : (prev.lastUnsoldAt || null)
-          };
+        const nextCounts = { ...(docData?.counts || {}) };
+        for (const name of unpickedNames) {
+          nextCounts[name] = (nextCounts[name] || 0) + 1;
         }
-        return next;
+        return {
+          games: (docData?.games || docData?.totalCompletedGames || 0) + 1,
+          counts: nextCounts
+        };
       };
 
       const updatedMem = applyIntoDoc(memoryUnsoldAnalytics);
-      memoryUnsoldAnalytics.totalCompletedGames = updatedMem.totalCompletedGames;
-      memoryUnsoldAnalytics.updatedAt = updatedMem.updatedAt;
-      memoryUnsoldAnalytics.players = updatedMem.players;
+      memoryUnsoldAnalytics.games = updatedMem.games;
+      memoryUnsoldAnalytics.counts = updatedMem.counts;
 
       if (!db || Date.now() < quotaCooldownUntil) return;
       const analyticsRef = db.collection(ANALYTICS_COLLECTION).doc(ANALYTICS_DOC_ID);
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(analyticsRef);
-        const cur = snap.exists ? snap.data() : { totalCompletedGames: 0, updatedAt: null, players: {} };
+        const cur = snap.exists ? snap.data() : { games: 0, counts: {} };
         tx.set(analyticsRef, applyIntoDoc(cur));
       });
     } catch {}
@@ -1370,26 +1352,14 @@ export function createAuctionService(getDb, options = {}) {
         if (isQuotaError(err)) quotaCooldownUntil = Date.now() + 30000;
       }
     }
-    const list = Object.values(docData?.players || {})
-      .map((p) => {
-        const presented = p.timesPresented || 0;
-        const unsold = p.timesUnsold || 0;
-        return {
-          ...p,
-          timesBought: Math.max(0, presented - unsold),
-          unsoldRatePct: presented > 0 ? Math.round((unsold / presented) * 100) : 0
-        };
-      })
-      .sort((a, b) => {
-        if (b.timesUnsold !== a.timesUnsold) return b.timesUnsold - a.timesUnsold;
-        if (b.unsoldRatePct !== a.unsoldRatePct) return b.unsoldRatePct - a.unsoldRatePct;
-        return b.timesPresented - a.timesPresented;
-      });
+    const entries = Object.entries(docData?.counts || {})
+      .filter(([, cnt]) => Number(cnt) > 0)
+      .sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]));
+
     return {
-      totalCompletedGames: docData?.totalCompletedGames || 0,
-      updatedAt: docData?.updatedAt || null,
-      neverSelectedPlayers: list.filter((p) => p.timesUnsold > 0),
-      neverBoughtOncePlayers: list.filter((p) => p.timesPresented > 0 && p.timesBought === 0)
+      games: docData?.games || 0,
+      list: entries.map(([name, timesUnsold]) => `${name} - ${timesUnsold}`),
+      counts: Object.fromEntries(entries)
     };
   }
 
@@ -1503,7 +1473,7 @@ export function createAuctionService(getDb, options = {}) {
           cacheRoom(out.room);
           ensureListener(db, roomId);
           if (out._recordUnsold) {
-            persistUnsoldStats(db, out.room).catch(() => {});
+            await persistUnsoldStats(db, out.room);
             delete out._recordUnsold;
           }
         }

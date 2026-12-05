@@ -192,10 +192,14 @@ export function createAuctionRouter(getDb) {
     }
   });
 
-  router.get('/analytics/unsold', async (_req, res) => {
+  router.get('/analytics/unsold', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
       const report = await service.getUnsoldAnalytics();
+      if (req.query?.format === 'text') {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        return res.send(report.list.length > 0 ? report.list.join('\n') : 'No unsold players recorded yet.');
+      }
       res.json({ ok: true, ...report });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to load unsold player analytics.' });
