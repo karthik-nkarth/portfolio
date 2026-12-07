@@ -1,10 +1,56 @@
 import express from 'express';
 import { ALL_PLAYERS } from './players.js';
-import { createAuctionService, serializeRoom } from './engine.js';
-import { fetchPlayerFromWikipedia, buildFallbackSvg } from './wikipedia.js';
-import { fetchCricinfoStats } from './cricinfo.js';
+import { buildPlayerScoutingProfile, createAuctionService, serializeRoom } from './engine.js';
+import { buildFallbackSvg } from './wikipedia.js';
 
 const PLAYER_MAP = new Map(ALL_PLAYERS.map((p) => [p.id, p]));
+const CARDS_COLLECTION = 'auction_cards';
+const cardMemoryCache = new Map();
+const CARD_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+function buildLocalFallbackCard(player) {
+  const scouting = buildPlayerScoutingProfile(player);
+  return {
+    id: player.id,
+    name: player.name,
+    country: player.country,
+    isOverseas: player.isOverseas,
+    era: player.era,
+    role: player.role,
+    battingStyle: player.battingStyle,
+    bowlingStyle: player.bowlingStyle,
+    battingPosition: player.battingPosition,
+    bowlingType: player.bowlingType,
+    roleTag: scouting.roleTag,
+    specialtyTag: scouting.specialtyTag,
+    scoutSpotlight: scouting.scoutSpotlight,
+    stats: player.stats,
+    basePrice: player.basePrice,
+    imageDataUri: null
+  };
+}
+
+async function getCachedMasterCard(getDb, player) {
+  if (!player?.id) return null;
+  const cached = cardMemoryCache.get(player.id);
+  if (cached && Date.now() - cached.fetchedAt < CARD_CACHE_TTL_MS) {
+    return cached.card;
+  }
+  const db = typeof getDb === 'function' ? getDb() : null;
+  if (db) {
+    try {
+      const snap = await db.collection(CARDS_COLLECTION).doc(player.id).get();
+      if (snap.exists) {
+        const card = snap.data();
+        cardMemoryCache.set(player.id, { card, fetchedAt: Date.now() });
+        return card;
+      }
+    } catch {}
+  }
+  const fallback = buildLocalFallbackCard(player);
+  cardMemoryCache.set(player.id, { card: fallback, fetchedAt: Date.now() - CARD_CACHE_TTL_MS + 60000 });
+  return fallback;
+}
 
 export function createAuctionRouter(getDb) {
   const router = express.Router();
@@ -14,6 +60,15 @@ export function createAuctionRouter(getDb) {
     res.json({ ok: true, databasePlayers: ALL_PLAYERS.length });
   });
 
+  // Single lightweight Firebase-backed card endpoint (imageDataUri + stats + bio + scouting in ~10-18KB)
+  router.get('/card/:id', async (req, res) => {
+    const player = PLAYER_MAP.get(req.params.id);
+    if (!player) return res.status(404).json({ ok: false, error: 'Player card not found' });
+    const card = await getCachedMasterCard(getDb, player);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
+    res.json({ ok: true, card });
+  });
+
   router.get('/player-image/:id', async (req, res) => {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) {
@@ -21,24 +76,31 @@ export function createAuctionRouter(getDb) {
       return res.status(404).send(buildFallbackSvg({ name: 'IPL', role: 'Batsman', country: 'INDIA' }));
     }
     try {
-      const wikiData = await fetchPlayerFromWikipedia(player);
-      if (wikiData?.imageBuffer) {
-        res.setHeader('Content-Type', wikiData.contentType || 'image/jpeg');
-        res.setHeader('Cache-Control', 'public, max-age=86400');
-        return res.send(wikiData.imageBuffer);
+      const card = await getCachedMasterCard(getDb, player);
+      const dataUri = card?.imageDataUri;
+      if (dataUri && dataUri.startsWith('data:')) {
+        const commaIdx = dataUri.indexOf(',');
+        if (commaIdx > 0) {
+          const meta = dataUri.slice(5, commaIdx);
+          const mime = meta.split(';')[0] || 'image/webp';
+          const buf = Buffer.from(dataUri.slice(commaIdx + 1), 'base64');
+          res.setHeader('Content-Type', mime);
+          res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
+          return res.send(buf);
+        }
       }
     } catch {}
     res.setHeader('Content-Type', 'image/svg+xml');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
     return res.send(buildFallbackSvg(player));
   });
 
   router.get('/player-stats/:id', async (req, res) => {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) return res.status(404).json({ ok: false, error: 'Player not found' });
-    const data = await fetchCricinfoStats(player);
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.json({ ok: true, id: player.id, source: data.source, stats: data.stats });
+    const card = await getCachedMasterCard(getDb, player);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
+    res.json({ ok: true, id: player.id, source: card?.updatedAt ? 'firebase-card' : 'database', stats: card?.stats || player.stats });
   });
 
   router.post('/create', async (req, res) => {
@@ -73,11 +135,12 @@ export function createAuctionRouter(getDb) {
   router.get('/state', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-      const { roomId, teamId, v, fresh } = req.query;
+      const { roomId, teamId, v, fresh, delta, kl, kp } = req.query;
       const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1' });
       if (result.error) return res.status(result.status || 404).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded), expired: Boolean(result.expired) });
       if (result.unchanged) return res.json({ ok: true, unchanged: true });
-      res.json({ ok: true, state: serializeRoom(result.room, teamId || null) });
+      const serOpts = delta === '1' ? { delta: true, knownLot: kl, knownPhase: kp } : {};
+      res.json({ ok: true, state: serializeRoom(result.room, teamId || null, serOpts) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to load room state.' });
     }
@@ -142,17 +205,21 @@ export function createAuctionRouter(getDb) {
       const result = await service.startGame(req.body || {});
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
 
-      // Warm up opening lots asynchronously so Start responds instantly for all players
-      const firstIds = (result.room.poolIds || []).slice(0, 3);
-      Promise.allSettled(firstIds.map((id) => {
-        const pl = PLAYER_MAP.get(id);
-        return pl ? fetchCricinfoStats(pl).then((r) => { if (r?.stats) pl.stats = r.stats; }) : Promise.resolve();
-      })).catch(() => {});
-
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to start auction.' });
+    }
+  });
+
+  router.post('/ready', async (req, res) => {
+    try {
+      const result = await service.markReady(req.body || {});
+      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, state: result.room ? serializeRoom(result.room, req.body?.teamId) : undefined });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to mark player ready.' });
     }
   });
 

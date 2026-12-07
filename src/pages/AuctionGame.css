@@ -1893,3 +1893,71 @@
   gap: 8px;
   font-size: 0.84rem;
 }
+
+.ag-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+  flex-shrink: 0;
+}
+
+.ag-prestart-card {
+  padding: 26px 22px;
+  text-align: center;
+}
+.ag-prestart-clock {
+  margin: 16px auto;
+  max-width: 420px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.ag-prestart-clock.is-waiting {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+.ag-prestart-clock.is-counting {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+.ag-prestart-clock.is-counting strong {
+  font-size: 2.2rem;
+  font-family: ui-monospace, monospace;
+  color: #fbbf24;
+  line-height: 1.05;
+}
+.ag-prestart-roster {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ag-missed-hammer-toast {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  max-width: calc(100vw - 24px);
+  cursor: pointer;
+}

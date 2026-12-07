@@ -1,0 +1,17 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public single-document read-only stream for live auction pulse ({ v, p, l, hb, hbi, bc, pz, upd }).
+    // Directory listing and all client writes stay disabled.
+    match /auction_live/{roomId} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Deny all other direct client access; backend uses Firebase Admin SDK.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
