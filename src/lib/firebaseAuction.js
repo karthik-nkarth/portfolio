@@ -2,61 +2,83 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, onSnapshot } from 'firebase/firestore';
 
 let cachedDb = null;
-let initAttempted = false;
+let dbPromise = null;
 
-const PUBLIC_FIREBASE_FALLBACK = {
-  apiKey: 'AIzaSyDHxu--hspHxXVgOa5NfiEq28hPsCySpJs',
-  authDomain: 'knaray-portfolio.firebaseapp.com',
-  projectId: 'knaray-portfolio',
-  storageBucket: 'knaray-portfolio.firebasestorage.app',
-  messagingSenderId: '719383775586',
-  appId: '1:719383775586:web:d0f6bcdb30cc9c48d1043b'
-};
+function initFromCfg(cfg) {
+  if (!cfg?.apiKey || !cfg?.projectId) return null;
+  const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
+  cachedDb = getFirestore(app);
+  return cachedDb;
+}
 
-function getClientDb() {
-  if (initAttempted) return cachedDb;
-  initAttempted = true;
-  try {
-    const cfg = {
-      apiKey: import.meta.env.VITE_FIREBASE_API_KEY || PUBLIC_FIREBASE_FALLBACK.apiKey,
-      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || PUBLIC_FIREBASE_FALLBACK.authDomain,
-      projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || PUBLIC_FIREBASE_FALLBACK.projectId,
-      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || PUBLIC_FIREBASE_FALLBACK.storageBucket,
-      messagingSenderId:
-        import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || PUBLIC_FIREBASE_FALLBACK.messagingSenderId,
-      appId: import.meta.env.VITE_FIREBASE_APP_ID || PUBLIC_FIREBASE_FALLBACK.appId
-    };
-    if (!cfg.apiKey || !cfg.projectId) return null;
-    const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
-    cachedDb = getFirestore(app);
-    return cachedDb;
-  } catch {
-    return null;
-  }
+async function resolveClientDb() {
+  if (cachedDb) return cachedDb;
+  if (dbPromise) return dbPromise;
+
+  dbPromise = (async () => {
+    try {
+      const envCfg = {
+        apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+        authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+        projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+        storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+        messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+        appId: import.meta.env.VITE_FIREBASE_APP_ID
+      };
+      const fromEnv = initFromCfg(envCfg);
+      if (fromEnv) return fromEnv;
+
+      // Fallback for deployments (e.g. Vercel without VITE_FIREBASE_* baked at build time):
+      // load public Web SDK identifiers dynamically from backend API.
+      const res = await fetch('/api/auction/client-config');
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      return initFromCfg(data?.config);
+    } catch {
+      return null;
+    }
+  })();
+
+  return dbPromise;
 }
 
 export function subscribeLivePulse(roomId, onPulse, onUnavailable) {
-  const db = getClientDb();
-  if (!db || !roomId) {
+  if (!roomId) {
     onUnavailable?.();
     return () => {};
   }
-  try {
-    const ref = doc(db, 'auction_live', String(roomId));
-    return onSnapshot(
-      ref,
-      (snap) => {
-        if (snap.exists()) {
-          onPulse?.(snap.data());
-        }
-      },
-      () => {
-        // Fallback smoothly to HTTP delta polling if client Firestore read rules block direct access
+  let cancelled = false;
+  let unsubSnapshot = null;
+
+  resolveClientDb()
+    .then((db) => {
+      if (cancelled) return;
+      if (!db) {
         onUnavailable?.();
+        return;
       }
-    );
-  } catch {
-    onUnavailable?.();
-    return () => {};
-  }
+      const ref = doc(db, 'auction_live', String(roomId));
+      unsubSnapshot = onSnapshot(
+        ref,
+        (snap) => {
+          if (!cancelled && snap.exists()) {
+            onPulse?.(snap.data());
+          }
+        },
+        () => {
+          // Fallback smoothly to HTTP delta polling if client Firestore read rules block direct access
+          if (!cancelled) onUnavailable?.();
+        }
+      );
+    })
+    .catch(() => {
+      if (!cancelled) onUnavailable?.();
+    });
+
+  return () => {
+    cancelled = true;
+    try {
+      unsubSnapshot?.();
+    } catch {}
+  };
 }

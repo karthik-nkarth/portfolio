@@ -52,12 +52,57 @@ async function getCachedMasterCard(getDb, player) {
   return fallback;
 }
 
+let cachedClientConfig = null;
+
+async function getPublicClientConfig(getDb) {
+  if (cachedClientConfig) return cachedClientConfig;
+  if (process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) {
+    cachedClientConfig = {
+      apiKey: process.env.VITE_FIREBASE_API_KEY,
+      authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: process.env.VITE_FIREBASE_APP_ID
+    };
+    return cachedClientConfig;
+  }
+  const db = typeof getDb === 'function' ? getDb() : null;
+  if (db) {
+    try {
+      const snap = await db.collection('auction_cards_meta').doc('client_config').get();
+      if (snap.exists) {
+        const d = snap.data();
+        if (d?.apiKey && d?.projectId) {
+          cachedClientConfig = {
+            apiKey: d.apiKey,
+            authDomain: d.authDomain,
+            projectId: d.projectId,
+            storageBucket: d.storageBucket,
+            messagingSenderId: d.messagingSenderId,
+            appId: d.appId
+          };
+          return cachedClientConfig;
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export function createAuctionRouter(getDb) {
   const router = express.Router();
   const service = createAuctionService(getDb);
 
   router.get('/health', (_req, res) => {
     res.json({ ok: true, databasePlayers: ALL_PLAYERS.length });
+  });
+
+  router.get('/client-config', async (_req, res) => {
+    const config = await getPublicClientConfig(getDb);
+    if (!config) return res.status(404).json({ ok: false, config: null });
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400');
+    res.json({ ok: true, config });
   });
 
   // Single lightweight Firebase-backed card endpoint (imageDataUri + stats + bio + scouting in ~10-18KB)
