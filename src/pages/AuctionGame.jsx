@@ -4,7 +4,61 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.30';
+const APP_VERSION = 'v1.32';
+
+let gavelArrayBufferPromise = null;
+let gavelDecodedBuffer = null;
+
+function fetchGavelArrayBuffer() {
+  if (typeof window === 'undefined') return null;
+  if (!gavelArrayBufferPromise) {
+    gavelArrayBufferPromise = fetch('/audio/gavel-1588.mp3')
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .catch(() => null);
+  }
+  return gavelArrayBufferPromise;
+}
+
+function trimAndNormalizeBuffer(ctx, decoded) {
+  if (!decoded || decoded.length === 0) return decoded;
+  const sr = decoded.sampleRate;
+  const chData = decoded.getChannelData(0);
+  // Trim leading silence so gavel crack hits cleanly on exact animation impact frames
+  let startSample = 0;
+  for (let i = 0; i < chData.length; i++) {
+    if (Math.abs(chData[i]) > 0.035) {
+      startSample = Math.max(0, i - Math.floor(sr * 0.002));
+      break;
+    }
+  }
+  const slicedLen = Math.max(1, decoded.length - startSample);
+  let peak = 0;
+  for (let i = startSample; i < decoded.length; i++) {
+    const abs = Math.abs(chData[i]);
+    if (abs > peak) peak = abs;
+  }
+  const scale = peak > 0.01 ? 0.94 / peak : 1;
+  const out = ctx.createBuffer(1, slicedLen, sr);
+  const outData = out.getChannelData(0);
+  for (let i = 0; i < slicedLen; i++) {
+    outData[i] = chData[startSample + i] * scale;
+  }
+  return out;
+}
+
+async function ensureGavelBuffer(ctx) {
+  if (!ctx) return null;
+  if (gavelDecodedBuffer) return gavelDecodedBuffer;
+  try {
+    const raw = await fetchGavelArrayBuffer();
+    if (!raw) return null;
+    const decoded = await ctx.decodeAudioData(raw.slice(0));
+    gavelDecodedBuffer = trimAndNormalizeBuffer(ctx, decoded);
+    return gavelDecodedBuffer;
+  } catch {
+    return null;
+  }
+}
 
 function useIsDesktopArena() {
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -131,6 +185,74 @@ function PlayerRoleIcons({ player }) {
   );
 }
 
+function summarizeLR(squad = []) {
+  const lhb = squad.filter((x) => x.battingStyle === 'LHB').length;
+  const rhb = squad.filter((x) => x.battingStyle === 'RHB').length;
+  const lArm = squad.filter((x) => /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
+  const rArm = squad.filter((x) => x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
+  return { lhb, rhb, lArm, rArm };
+}
+
+function SquadRosterContent({ team, myTeamId, liveStatsMap, onClose, onInspectPlayer }) {
+  if (!team) return null;
+  const lr = team.squad.length > 0 ? summarizeLR(team.squad) : null;
+  return (
+    <>
+      <div className="ag-team-sheet-hdr">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <span style={{ width: 13, height: 13, borderRadius: '50%', background: team.theme?.color || '#38bdf8', flexShrink: 0 }} />
+          <div style={{ minWidth: 0 }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', lineHeight: 1.25 }}>
+              {team.name}{team.id === myTeamId ? ' ★' : ''}
+            </h3>
+            <span className="ag-muted-xs">{team.squadCount}/12 Players • OS {team.overseasCount}/4 • {formatINR(team.purse)} left</span>
+          </div>
+        </div>
+        <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close squad table">✕</button>
+      </div>
+      {lr && (
+        <div className="ag-lr-summary" style={{ marginBottom: 10 }}>
+          <span className="ag-lr-chip">LHB: {lr.lhb} • RHB: {lr.rhb}</span>
+          <span className="ag-lr-chip">L-Arm: {lr.lArm} • R-Arm: {lr.rArm}</span>
+        </div>
+      )}
+      {team.squad.length === 0 ? (
+        <p className="ag-muted" style={{ margin: '8px 0 2px' }}>No players bought yet.</p>
+      ) : (
+        <div className="ag-roster-groups">
+          {groupSquadByOrder(team.squad).map((group) => (
+            <div key={group.key} className="ag-roster-group">
+              <div className={`ag-roster-sec-hdr is-${group.key}`}>
+                <span>{group.title} ({group.players.length})</span>
+              </div>
+              {group.players.map((sp) => {
+                const st = liveStatsMap[sp.id]?.stats || sp.stats;
+                const statText = group.key === 'bowl'
+                  ? (st?.economy ? `${Number(st.economy).toFixed(2)} EC` : '')
+                  : (st?.strikeRate ? `${Number(st.strikeRate).toFixed(1).replace(/\.0$/, '')} SR` : '');
+                return (
+                  <div key={sp.id} className="ag-squad-row">
+                    <span className="ag-squad-name-wrap">
+                      <span className={`ag-pos-badge is-${group.key}`}>{group.badge}</span>
+                      <PlayerRoleIcons player={sp} />
+                      <span className="ag-squad-name-txt">{sp.name}</span>
+                    </span>
+                    <div className="ag-squad-row-right">
+                      {statText && <span className="ag-squad-stat">{statText}</span>}
+                      <strong className="ag-squad-price">{formatINR(sp.boughtPrice)}</strong>
+                      <button type="button" className="ag-plus-btn" onClick={() => onInspectPlayer(sp)}>+</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function formatClock(ms) {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(totalSec / 60);
@@ -146,6 +268,7 @@ function AuctionCountdownBar({
   isSyncingBid,
   optActive,
   idleLimitMs,
+  bidLimitMs = 10000,
   frozenTimerMs,
   frozenIdleMs,
   deadlinesRef,
@@ -186,14 +309,14 @@ function AuctionCountdownBar({
     : paused
     ? (frozenTimerMs != null ? frozenTimerMs : frozenIdleMs != null ? frozenIdleMs : idleLimitMs)
     : isSyncingBid || optActive
-    ? 10000
+    ? bidLimitMs
     : hasTimer && d.bidDeadline
     ? Math.max(0, d.bidDeadline - tickNow)
     : d.idleDeadline
     ? Math.max(0, d.idleDeadline - tickNow)
     : idleLimitMs;
   const timerPct = isBidClock
-    ? Math.max(0, Math.min(100, (msLeft / 10000) * 100))
+    ? Math.max(0, Math.min(100, (msLeft / bidLimitMs) * 100))
     : Math.max(0, Math.min(100, (msLeft / idleLimitMs) * 100));
   const urgent = !paused && !stagingNext && (isBidClock ? msLeft <= 3500 : msLeft <= 5000);
 
@@ -327,41 +450,58 @@ function AvatarIcon({ color, isHost, label }) {
 
 function WoodMalletSvg() {
   return (
-    <svg viewBox="0 0 150 110" width="132" height="96" aria-hidden="true">
+    <svg viewBox="0 -14 162 118" width="146" height="106" aria-hidden="true">
       <defs>
-        <linearGradient id="agWoodHead" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#9a5b2d" />
-          <stop offset="45%" stopColor="#6b3714" />
-          <stop offset="100%" stopColor="#3e1d08" />
+        <linearGradient id="agWoodHead" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#4e2309" />
+          <stop offset="28%" stopColor="#9e5624" />
+          <stop offset="55%" stopColor="#c47a3f" />
+          <stop offset="82%" stopColor="#7c3e14" />
+          <stop offset="100%" stopColor="#3d1b06" />
         </linearGradient>
         <linearGradient id="agWoodHandle" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#b77944" />
-          <stop offset="55%" stopColor="#7c421b" />
-          <stop offset="100%" stopColor="#4a230b" />
+          <stop offset="0%" stopColor="#cc8b52" />
+          <stop offset="50%" stopColor="#8a4b1f" />
+          <stop offset="100%" stopColor="#472109" />
         </linearGradient>
-        <linearGradient id="agWoodBlock" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#8b4d22" />
-          <stop offset="55%" stopColor="#5c2e10" />
-          <stop offset="100%" stopColor="#331706" />
+        <linearGradient id="agWoodBlock" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#3e1b08" />
+          <stop offset="45%" stopColor="#7a3e17" />
+          <stop offset="100%" stopColor="#301304" />
         </linearGradient>
-        <linearGradient id="agBrass" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#fde68a" />
-          <stop offset="50%" stopColor="#d97706" />
-          <stop offset="100%" stopColor="#92400e" />
+        <linearGradient id="agBrass" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#92400e" />
+          <stop offset="45%" stopColor="#fef08a" />
+          <stop offset="75%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#78350f" />
         </linearGradient>
       </defs>
-      <ellipse cx="64" cy="96" rx="46" ry="7" fill="rgba(0,0,0,0.45)" />
-      <path d="M26 84 L102 84 L108 94 L20 94 Z" fill="url(#agWoodBlock)" stroke="#3e1d08" strokeWidth="1.5" />
-      <ellipse cx="64" cy="84" rx="38" ry="6" fill="#9a5b2d" stroke="#5c2e10" strokeWidth="1.5" />
-      <circle className="ag-impact-ring" cx="64" cy="83" r="8" fill="none" stroke="#fde68a" strokeWidth="2" />
+      <ellipse cx="72" cy="96" rx="48" ry="6.5" fill="rgba(0,0,0,0.5)" />
+      <g className="ag-gavel-block">
+        <path d="M32 85 L112 85 L118 94 Q72 98 26 94 Z" fill="url(#agWoodBlock)" stroke="#240e03" strokeWidth="1.4" />
+        <ellipse cx="72" cy="85" rx="40" ry="6.5" fill="#8b4a1e" stroke="#4e2409" strokeWidth="1.5" />
+        <ellipse cx="72" cy="84.5" rx="28" ry="4" fill="none" stroke="#c07a42" strokeOpacity="0.55" strokeWidth="1" />
+      </g>
+      <circle className="ag-impact-ring" cx="72" cy="84" r="10" fill="none" stroke="#fde68a" strokeWidth="2.2" />
       <g className="ag-mallet-arm">
-        <rect x="64" y="25" width="70" height="8" rx="4" fill="url(#agWoodHandle)" stroke="#3e1d08" strokeWidth="1" />
-        <ellipse cx="132" cy="29" rx="4" ry="5" fill="#7c421b" stroke="#3e1d08" strokeWidth="1" />
-        <rect x="74" y="24" width="6" height="10" rx="1" fill="url(#agBrass)" />
-        <rect x="44" y="13" width="32" height="32" rx="5" fill="url(#agWoodHead)" stroke="#3e1d08" strokeWidth="1.5" />
-        <rect x="40" y="16" width="5" height="26" rx="2" fill="#b77944" stroke="#3e1d08" strokeWidth="1" />
-        <rect x="75" y="16" width="5" height="26" rx="2" fill="#b77944" stroke="#3e1d08" strokeWidth="1" />
-        <rect x="56" y="13" width="8" height="32" fill="url(#agBrass)" opacity="0.9" />
+        <path
+          d="M65 29.5 Q96 29 124 27.5 Q134 27 137 32 Q134 37 124 36.5 Q96 35 65 34.5 Z"
+          fill="url(#agWoodHandle)"
+          stroke="#331606"
+          strokeWidth="1.1"
+        />
+        <rect x="68" y="28.2" width="6" height="7.6" rx="1.2" fill="url(#agBrass)" stroke="#451a03" strokeWidth="0.7" />
+        <ellipse cx="135.5" cy="32" rx="3.4" ry="4.5" fill="url(#agBrass)" stroke="#451a03" strokeWidth="0.8" />
+        <rect x="46" y="7.5" width="26" height="5.5" rx="2.5" fill="url(#agBrass)" stroke="#331606" strokeWidth="1" />
+        <path
+          d="M48 13 L70 13 C72 24, 72 40, 70 51 L48 51 C46 40, 46 24, 48 13 Z"
+          fill="url(#agWoodHead)"
+          stroke="#331606"
+          strokeWidth="1.3"
+        />
+        <rect x="46.5" y="29" width="25" height="6" rx="1.5" fill="url(#agBrass)" opacity="0.92" />
+        <path d="M45.5 50.5 L72.5 50.5 L74 56 Q59 58 44 56 Z" fill="url(#agBrass)" stroke="#331606" strokeWidth="1.1" />
+        <line x1="45" y1="53.2" x2="73" y2="53.2" stroke="#451a03" strokeOpacity="0.45" strokeWidth="1" />
       </g>
     </svg>
   );
@@ -438,7 +578,6 @@ function AuctionGameInner() {
   const [optimisticBid, setOptimisticBid] = useState(null);
   const [stagedNextCard, setStagedNextCard] = useState(null);
   const [missedHammerToast, setMissedHammerToast] = useState(null);
-  const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [liveStatsMap, setLiveStatsMap] = useState({});
   const [cardImgMap, setCardImgMap] = useState({});
   const [rolesDraft, setRolesDraft] = useState({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
@@ -570,56 +709,40 @@ function AuctionGameInner() {
   function playWoodMallet(accent = 1) {
     if (!soundOn) return;
     try {
-      if (!audioRef.current) audioRef.current = new (window.AudioContext || window.webkitAudioContext)();
-      const ctx = audioRef.current;
-      if (ctx.state === 'suspended') ctx.resume();
+      const ctx = getAudioCtx();
+      if (!ctx) return;
       const now = ctx.currentTime;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1400, now);
-      filter.connect(ctx.destination);
-
-      const b1 = ctx.createOscillator();
-      const g1 = ctx.createGain();
-      b1.type = 'sine';
-      b1.frequency.setValueAtTime(340, now);
-      b1.frequency.exponentialRampToValueAtTime(165, now + 0.045);
-      g1.gain.setValueAtTime(0.42 * accent, now);
-      g1.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-      b1.connect(g1);
-      g1.connect(filter);
-      b1.start(now);
-      b1.stop(now + 0.085);
-
-      const b2 = ctx.createOscillator();
-      const g2 = ctx.createGain();
-      b2.type = 'sine';
-      b2.frequency.setValueAtTime(580, now);
-      b2.frequency.exponentialRampToValueAtTime(290, now + 0.032);
-      g2.gain.setValueAtTime(0.24 * accent, now);
-      g2.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-      b2.connect(g2);
-      g2.connect(filter);
-      b2.start(now);
-      b2.stop(now + 0.06);
-
-      const bufSize = Math.floor(ctx.sampleRate * 0.025);
-      const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = noiseBuf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
-      const noise = ctx.createBufferSource();
-      noise.buffer = noiseBuf;
+      // Physical modal wood knock fallback if MP3 buffer isn't decoded yet
+      const modes = [[148, 0.022, 0.34], [265, 0.028, 0.42], [428, 0.032, 0.56], [695, 0.024, 0.4], [1090, 0.016, 0.3]];
+      modes.forEach(([f, tau, amp]) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(amp * accent * 0.55, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + tau * 3.5);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + tau * 4);
+      });
+      const crackLen = Math.floor(ctx.sampleRate * 0.016);
+      const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+      const cd = crackBuf.getChannelData(0);
+      for (let i = 0; i < crackLen; i++) cd[i] = (Math.random() * 2 - 1) * Math.exp(-i / (crackLen * 0.24));
+      const src = ctx.createBufferSource();
+      src.buffer = crackBuf;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(980, now);
+      bp.frequency.setValueAtTime(1450, now);
       bp.Q.setValueAtTime(2.6, now);
       const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.55 * accent, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
-      noise.connect(bp);
+      ng.gain.setValueAtTime(0.75 * accent, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.017);
+      src.connect(bp);
       bp.connect(ng);
       ng.connect(ctx.destination);
-      noise.start(now);
+      src.start(now);
     } catch {}
   }
 
@@ -675,11 +798,67 @@ function AuctionGameInner() {
     } catch {}
   }
 
-  function playSoldSequence(isBigSale = false) {
+  // Preload & unlock CC0 courtroom gavel sample on first user tap so SOLD hammer audio starts with zero delay
+  useEffect(() => {
+    fetchGavelArrayBuffer();
+    const unlockAndDecode = () => {
+      try {
+        if (!audioRef.current) audioRef.current = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioRef.current.state === 'suspended') audioRef.current.resume().catch(() => {});
+        ensureGavelBuffer(audioRef.current);
+      } catch {}
+    };
+    window.addEventListener('pointerdown', unlockAndDecode, { once: true, passive: true });
+    return () => window.removeEventListener('pointerdown', unlockAndDecode);
+  }, []);
+
+  async function playSoldSequence(isBigSale = false) {
     triggerHaptic(isBigSale ? [35, 90, 35, 90, 80, 45, 80] : [22, 120, 22, 120, 50]);
-    playWoodMallet(0.85);
-    setTimeout(() => playWoodMallet(0.95), 980);
-    setTimeout(() => playWoodMallet(1.18), 1530);
+    const hits = [
+      { delay: 0.27, gain: 0.85, rate: 1.03 },
+      { delay: 0.86, gain: 0.96, rate: 0.99 },
+      { delay: 1.44, gain: 1.15, rate: 0.93 }
+    ];
+    const ctx = getAudioCtx();
+    const buf = ctx ? await ensureGavelBuffer(ctx) : null;
+
+    if (ctx && buf) {
+      try {
+        // Studio-enhance the real wood recording: warm wood body + crisp strike crack + punchy compressor
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-14, ctx.currentTime);
+        comp.knee.setValueAtTime(8, ctx.currentTime);
+        comp.ratio.setValueAtTime(3.5, ctx.currentTime);
+        comp.attack.setValueAtTime(0.002, ctx.currentTime);
+        comp.release.setValueAtTime(0.12, ctx.currentTime);
+
+        const presence = ctx.createBiquadFilter();
+        presence.type = 'peaking';
+        presence.frequency.setValueAtTime(1650, ctx.currentTime);
+        presence.Q.setValueAtTime(1.1, ctx.currentTime);
+        presence.gain.setValueAtTime(3.2, ctx.currentTime);
+
+        presence.connect(comp);
+        comp.connect(ctx.destination);
+
+        const baseTime = ctx.currentTime;
+        hits.forEach((h) => {
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.playbackRate.setValueAtTime(h.rate, baseTime + h.delay);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(h.gain, baseTime + h.delay);
+          src.connect(g);
+          g.connect(presence);
+          src.start(baseTime + h.delay);
+        });
+      } catch {
+        hits.forEach((h) => setTimeout(() => playWoodMallet(h.gain), h.delay * 1000));
+      }
+    } else if (soundOn) {
+      hits.forEach((h) => setTimeout(() => playWoodMallet(h.gain), h.delay * 1000));
+    }
+
     setTimeout(() => {
       if (isBigSale) {
         playCrowdCheerAndClaps();
@@ -687,7 +866,7 @@ function AuctionGameInner() {
         playTone(523.25, 0.14, 'triangle', 0.08);
         setTimeout(() => playTone(783.99, 0.24, 'triangle', 0.09), 110);
       }
-    }, 1860);
+    }, 1560);
   }
 
   async function apiPost(path, body) {
@@ -960,16 +1139,6 @@ function AuctionGameInner() {
     } catch {
       clearTimeout(abortT);
       return { ok: false };
-    }
-  }
-
-  async function handleSoftSync() {
-    if (!roomId || !teamId || isManualSyncing) return;
-    setIsManualSyncing(true);
-    try {
-      await fetchStateNow(true);
-    } finally {
-      setIsManualSyncing(false);
     }
   }
 
@@ -1619,7 +1788,9 @@ function AuctionGameInner() {
   const isPaused = Boolean(state.paused);
   const canHostPause = Boolean(me?.isHost && ['AUCTION', 'LOT_RESULT', 'ROLE_SELECTION'].includes(state.phase));
   const cannotBid = isPaused || usingStagedCard || state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid;
-  const idleLimitMs = (state.rules?.idleTimerSeconds || 15) * 1000;
+  const isRound2 = Number(state.round) >= 2;
+  const idleLimitMs = (state.rules?.idleTimerSeconds || (isRound2 ? 10 : 15)) * 1000;
+  const bidLimitMs = (state.rules?.bidTimerSeconds || (isRound2 ? 6 : 10)) * 1000;
 
   const displayStats = (p && liveStatsMap[p.id]?.stats) || p?.stats;
 
@@ -1648,36 +1819,30 @@ function AuctionGameInner() {
       (lotOutcome.player?.era === 'Legend' || (lotOutcome.player?.basePrice || 0) >= 2000 || (lotOutcome.price || 0) >= 3500)
   );
 
-  function summarizeLR(squad = []) {
-    const lhb = squad.filter((x) => x.battingStyle === 'LHB').length;
-    const rhb = squad.filter((x) => x.battingStyle === 'RHB').length;
-    const lArm = squad.filter((x) => /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
-    const rArm = squad.filter((x) => x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
-    return { lhb, rhb, lArm, rArm };
-  }
-
   return (
     <div className={`ag-root ${inAuctionView ? 'ag-in-auction' : ''}`}>
       <canvas ref={confettiRef} className="ag-confetti" />
 
       <header className="ag-topbar">
         <div className="ag-topbar-group ag-topbar-brand">
-          <strong className="ag-brand-title">IPL <span style={{ color: '#fbbf24' }}>PRIME</span></strong>
-          <div className="ag-creds">
-            <span>ID <strong>{state.roomId}</strong></span>
-            <span>•</span>
-            <span>PIN <strong>{state.password}</strong></span>
-            <button
-              type="button"
-              className="ag-copy-btn"
-              onClick={() => {
-                navigator.clipboard?.writeText(`Join IPL Prime Auction! Room ID: ${state.roomId} | PIN: ${state.password} | ${window.location.href}`);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            >
-              {copied ? 'Copied!' : 'Copy'}
-            </button>
+          <div className="ag-brand-stack">
+            <strong className="ag-brand-title">IPL <span style={{ color: '#fbbf24' }}>PRIME</span></strong>
+            <div className="ag-creds">
+              <span>ID <strong>{state.roomId}</strong></span>
+              <span>•</span>
+              <span>PIN <strong>{state.password}</strong></span>
+              <button
+                type="button"
+                className="ag-copy-btn"
+                onClick={() => {
+                  navigator.clipboard?.writeText(`Join IPL Prime Auction! Room ID: ${state.roomId} | PIN: ${state.password} | ${window.location.href}`);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }}
+              >
+                {copied ? 'Copied!' : 'Copy'}
+              </button>
+            </div>
           </div>
           <div className="ag-topbar-utils-mob">
             {canHostPause && (
@@ -1695,14 +1860,6 @@ function AuctionGameInner() {
                 {pingMs}ms
               </span>
             )}
-            <button
-              type="button"
-              className={`ag-icon-btn ${isManualSyncing ? 'is-spinning' : ''}`}
-              onClick={handleSoftSync}
-              title="Soft Sync — Fetch latest live card immediately"
-            >
-              ↻
-            </button>
             <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
               {soundOn ? '🔊' : '🔇'}
             </button>
@@ -1712,7 +1869,7 @@ function AuctionGameInner() {
         <div className="ag-topbar-group ag-topbar-status">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
             <span className="ag-round-pill">
-              {state.phase === 'LOBBY' ? 'LOBBY' : state.phase === 'PRE_START' ? 'SYNCING' : state.phase === 'ROLE_SELECTION' ? 'ROLES' : state.phase === 'ANALYZED' ? 'VERDICT' : state.round === 1 ? 'ROUND 1' : 'R2 • FINAL'}
+              {state.phase === 'LOBBY' ? 'LOBBY' : state.phase === 'PRE_START' ? 'SYNCING' : state.phase === 'ROLE_SELECTION' ? 'ROLES' : state.phase === 'ANALYZED' ? 'VERDICT' : state.round === 1 ? 'ROUND 1' : '⚡ R2 • FAST'}
             </span>
             {liveSocketActive && (
               <span className="ag-live-dot" title="Real-Time Firebase Push Connected" />
@@ -1772,14 +1929,6 @@ function AuctionGameInner() {
               {isPaused ? '▶ Resume Game' : '⏸ Pause'}
             </button>
           )}
-          <button
-            type="button"
-            className={`ag-sync-pill ${isManualSyncing ? 'is-spinning' : ''}`}
-            onClick={handleSoftSync}
-            title="Soft Sync — Snap straight to latest live auction card"
-          >
-            <span className="ag-sync-icon">↻</span> Live Sync
-          </button>
           <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
             {soundOn ? '🔊' : '🔇'}
           </button>
@@ -1927,21 +2076,8 @@ function AuctionGameInner() {
             </div>
           )}
 
-          {/* Mobile/Tablet compact 2-column bench (mounted only on mobile/tablet so zero wasted desktop SVG DOM) */}
-          {!isDesktopArena && (
-            <div className="ag-mob-bench-wrap">
-              <MobileTeamsBench
-                teams={displayTeams}
-                myTeamId={teamId}
-                highestBidderId={displayHighestBidderId}
-                selectedTeamId={modalTeamId}
-                isOverseasLot={Boolean(p.isOverseas)}
-                onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
-              />
-            </div>
-          )}
-
           {/* Desktop 3-Column Arena: Left Round Pods | Large Center Player & Trivia Cards | Right Round Pods */}
+          {/* On Mobile/Tablet, Player Card & Bidding render FIRST right here at the top! */}
           {(() => {
             const activePods = displayTeams.filter((t) => !t.quit);
             const splitIdx = Math.ceil(activePods.length / 2);
@@ -2080,6 +2216,7 @@ function AuctionGameInner() {
                     isSyncingBid={isSyncingBid}
                     optActive={optActive}
                     idleLimitMs={idleLimitMs}
+                    bidLimitMs={bidLimitMs}
                     frozenTimerMs={state.timerMsLeft}
                     frozenIdleMs={state.idleMsLeft}
                     deadlinesRef={deadlinesRef}
@@ -2164,6 +2301,37 @@ function AuctionGameInner() {
               </div>
             );
           })()}
+
+          {/* Mobile/Tablet scroll-down Teams & Squad Table section (below Player Card + Bidding) */}
+          {!isDesktopArena && (
+            <div className="ag-mob-teams-section">
+              <div className="ag-mob-teams-hdr">
+                <span>TEAMS &amp; SQUADS</span>
+                <span className="ag-muted-xs">Tap a player to view squad table</span>
+              </div>
+              <div className={`ag-mob-teams-grid ${modalTeam ? 'has-selection' : ''}`}>
+                <MobileTeamsBench
+                  teams={displayTeams}
+                  myTeamId={teamId}
+                  highestBidderId={displayHighestBidderId}
+                  selectedTeamId={modalTeamId}
+                  isOverseasLot={Boolean(p.isOverseas)}
+                  onSelectTeam={(id) => setModalTeamId((prev) => (prev === id ? null : id))}
+                />
+                {modalTeam && (
+                  <div className="ag-card ag-team-sheet ag-mob-inline-sheet">
+                    <SquadRosterContent
+                      team={modalTeam}
+                      myTeamId={teamId}
+                      liveStatsMap={liveStatsMap}
+                      onClose={() => setModalTeamId(null)}
+                      onInspectPlayer={setInspectedPlayer}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -2592,15 +2760,6 @@ function AuctionGameInner() {
           </button>
           <span className="ag-version-pill">{APP_VERSION}</span>
         </div>
-        {inAuctionView && me && (
-          <button
-            type="button"
-            className="ag-mob-squad-fab"
-            onClick={() => setModalTeamId(me.id)}
-          >
-            My Team ({me.squadCount}/12)
-          </button>
-        )}
       </div>
 
       {showQuitModal && (
@@ -2620,63 +2779,16 @@ function AuctionGameInner() {
         </div>
       )}
 
-      {modalTeam && (
+      {isDesktopArena && modalTeam && (
         <div className="ag-team-sheet-dock" onClick={() => setModalTeamId(null)}>
           <div className="ag-card ag-team-sheet" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                <span style={{ width: 14, height: 14, borderRadius: '50%', background: modalTeam.theme?.color || '#38bdf8', flexShrink: 0 }} />
-                <div style={{ minWidth: 0 }}>
-                  <h3 style={{ margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {modalTeam.name}{modalTeam.id === teamId ? ' ★' : ''}
-                  </h3>
-                  <span className="ag-muted-xs">{modalTeam.squadCount}/12 Players • OS {modalTeam.overseasCount}/4 • {formatINR(modalTeam.purse)} left</span>
-                </div>
-              </div>
-              <button type="button" className="ag-icon-btn" onClick={() => setModalTeamId(null)}>✕</button>
-            </div>
-            {modalTeam.squad.length > 0 && (() => {
-              const s = summarizeLR(modalTeam.squad);
-              return (
-                <div className="ag-lr-summary" style={{ marginBottom: 10 }}>
-                  <span className="ag-lr-chip">LHB: {s.lhb} • RHB: {s.rhb}</span>
-                  <span className="ag-lr-chip">L-Arm: {s.lArm} • R-Arm: {s.rArm}</span>
-                </div>
-              );
-            })()}
-            {modalTeam.squad.length === 0 ? (
-              <p className="ag-muted">No players bought yet.</p>
-            ) : (
-              <div className="ag-roster-groups">
-                {groupSquadByOrder(modalTeam.squad).map((group) => (
-                  <div key={group.key} className="ag-roster-group">
-                    <div className={`ag-roster-sec-hdr is-${group.key}`}>
-                      <span>{group.title} ({group.players.length})</span>
-                    </div>
-                    {group.players.map((sp) => {
-                      const st = liveStatsMap[sp.id]?.stats || sp.stats;
-                      const statText = group.key === 'bowl'
-                        ? (st?.economy ? `${Number(st.economy).toFixed(2)} EC` : '')
-                        : (st?.strikeRate ? `${Number(st.strikeRate).toFixed(1).replace(/\.0$/, '')} SR` : '');
-                      return (
-                        <div key={sp.id} className="ag-squad-row">
-                          <span className="ag-squad-name-wrap">
-                            <span className={`ag-pos-badge is-${group.key}`}>{group.badge}</span>
-                            <PlayerRoleIcons player={sp} />
-                            <span className="ag-squad-name-txt">{sp.name}</span>
-                          </span>
-                          <div className="ag-squad-row-right">
-                            {statText && <span className="ag-squad-stat">{statText}</span>}
-                            <strong className="ag-squad-price">{formatINR(sp.boughtPrice)}</strong>
-                            <button type="button" className="ag-plus-btn" onClick={() => setInspectedPlayer(sp)}>+</button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            )}
+            <SquadRosterContent
+              team={modalTeam}
+              myTeamId={teamId}
+              liveStatsMap={liveStatsMap}
+              onClose={() => setModalTeamId(null)}
+              onInspectPlayer={setInspectedPlayer}
+            />
           </div>
         </div>
       )}

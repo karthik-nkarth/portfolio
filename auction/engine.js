@@ -11,6 +11,10 @@ const MAX_OVERSEAS = 4;
 const MIN_RESERVE_PER_SLOT = 500;
 const IDLE_TIMER_MS = 15000;
 const BID_TIMER_MS = 10000;
+const ROUND2_IDLE_TIMER_MS = 10000;
+const ROUND2_BID_TIMER_MS = 6000;
+const getIdleTimerMs = (room) => (Number(room?.round) >= 2 ? ROUND2_IDLE_TIMER_MS : IDLE_TIMER_MS);
+const getBidTimerMs = (room) => (Number(room?.round) >= 2 ? ROUND2_BID_TIMER_MS : BID_TIMER_MS);
 const BID_GRACE_MS = 800;
 const PRE_START_COUNTDOWN_MS = 3000;
 const LOT_RESULT_PAUSE_MS = 3300;
@@ -232,7 +236,7 @@ function advanceToNextLot(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_MS) 
   room.highestBid = null;
   room.highestBidderId = null;
   room.bidCount = 0;
-  room.idleEndsAt = Date.now() + IDLE_TIMER_MS;
+  room.idleEndsAt = Date.now() + getIdleTimerMs(room);
   room.timerEndsAt = null;
   room.lotResultEndsAt = null;
   room.skippedTeamIds = room.teams
@@ -262,7 +266,7 @@ function advanceTimeIfNeeded(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_M
   if (room.phase === 'PRE_START' && room.startingEndsAt && now >= room.startingEndsAt) {
     room.phase = 'AUCTION';
     room.startingEndsAt = null;
-    room.idleEndsAt = now + IDLE_TIMER_MS;
+    room.idleEndsAt = now + getIdleTimerMs(room);
     room.timerEndsAt = null;
     if (getEligibleTeams(room).length === 0) {
       resolveCurrentLot(room, 'No eligible bidder');
@@ -270,10 +274,12 @@ function advanceTimeIfNeeded(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_M
     changed = true;
   }
   if (room.phase === 'AUCTION') {
+    const bidSec = Math.round(getBidTimerMs(room) / 1000);
+    const idleSec = Math.round(getIdleTimerMs(room) / 1000);
     if (room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, '10-second countdown completed')) changed = true;
+      if (resolveCurrentLot(room, `${bidSec}-second countdown completed`)) changed = true;
     } else if (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, '15-second display limit expired (no bids)')) changed = true;
+      if (resolveCurrentLot(room, `${idleSec}-second display limit expired (no bids)`)) changed = true;
     }
   }
   if (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) {
@@ -1165,8 +1171,8 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
     recommendedLotSize: getLotSizeForTeamCount(room.teams.length),
     rules: {
       startingPurse: STARTING_PURSE, maxSquadSize: MAX_SQUAD_SIZE, maxOverseas: MAX_OVERSEAS,
-      minReservePerSlot: MIN_RESERVE_PER_SLOT, bidTimerSeconds: BID_TIMER_MS / 1000,
-      idleTimerSeconds: IDLE_TIMER_MS / 1000, roleSelectionSeconds: ROLE_SELECTION_TIMER_MS / 1000,
+      minReservePerSlot: MIN_RESERVE_PER_SLOT, bidTimerSeconds: getBidTimerMs(room) / 1000,
+      idleTimerSeconds: getIdleTimerMs(room) / 1000, roleSelectionSeconds: ROLE_SELECTION_TIMER_MS / 1000,
       minPlayers: MIN_PLAYERS, maxPlayers: MAX_PLAYERS
     },
     teams: room.teams.map((t) => ({
@@ -1936,7 +1942,7 @@ export function createAuctionService(getDb, options = {}) {
       room.highestBidderId = team.id;
       room.bidCount = (room.bidCount || 0) + 1;
       room.idleEndsAt = null;
-      room.timerEndsAt = Date.now() + BID_TIMER_MS;
+      room.timerEndsAt = Date.now() + getBidTimerMs(room);
       room.bidHistory = [
         { teamId: team.id, teamName: team.name, badge: team.theme.badge, color: team.theme.color, amount: val, step: actualStep, timestamp: Date.now() },
         ...(room.bidHistory || [])

@@ -234,40 +234,44 @@ export const MobileTeamsBench = memo(function MobileTeamsBench({
   const active = teams.filter((t) => !t.quit);
 
   return (
-    <div className="ag-mob-bench">
+    <div className="ag-mob-bench" role="list">
       {active.map((t) => {
         const isLead = t.id === highestBidderId;
         const isMe = t.id === myTeamId;
         const isSel = t.id === selectedTeamId;
+        const isSkip = Boolean(t.skippedCurrent && !isLead);
         return (
           <button
             key={t.id}
             type="button"
-            className={`ag-mob-seat ${isLead ? 'is-lead' : ''} ${t.skippedCurrent ? 'is-skip' : ''} ${isSel ? 'is-sel' : ''}`}
+            className={`ag-mob-seat ${isLead ? 'is-lead' : ''} ${isSkip ? 'is-skip' : ''} ${isSel ? 'is-sel' : ''}`}
             onClick={() => onSelectTeam(t.id)}
-            title={`${t.name} • ${t.squadCount}/12 • ${formatCompactINR(t.purse)}`}
+            aria-expanded={isSel}
           >
-            {t.currentLotStep ? (
-              <span
-                key={`${t.id}-${t.currentLotBidSeq || 0}`}
-                className={`ag-mob-paddle ${isLead ? 'is-lead' : ''}`}
-              >
-                +₹{Number(t.currentLotStep).toLocaleString('en-IN')}
-              </span>
-            ) : null}
             <div className="ag-mob-seat-left">
               <span className="ag-mob-seat-dot" style={{ background: t.theme?.color || '#38bdf8' }} />
-              <span className="ag-mob-seat-name">
-                {t.name}{isMe ? ' ★' : ''}
-              </span>
+              <div className="ag-mob-seat-title-wrap">
+                <span className="ag-mob-seat-name">
+                  {t.name}{isMe ? ' (You)' : ''}
+                </span>
+                {t.currentLotStep ? (
+                  <span
+                    key={`${t.id}-${t.currentLotBidSeq || 0}`}
+                    className={`ag-mob-paddle ${isLead ? 'is-lead' : ''}`}
+                  >
+                    +₹{Number(t.currentLotStep).toLocaleString('en-IN')}
+                  </span>
+                ) : null}
+                {isLead && <span className="ag-mob-seat-lead-tag">HIGHEST</span>}
+                {isSkip && (
+                  <span className="ag-mob-seat-skip">{isOverseasLot && t.overseasCount >= 4 ? 'OS FULL' : 'SKIP'}</span>
+                )}
+              </div>
             </div>
             <div className="ag-mob-seat-right">
-              <span className="ag-mob-seat-purse">{formatCompactINR(t.purse)}</span>
-              {t.skippedCurrent && !isLead ? (
-                <span className="ag-mob-seat-skip">{isOverseasLot && t.overseasCount >= 4 ? 'OS' : '✕'}</span>
-              ) : (
-                <span className="ag-mob-seat-cnt">{t.squadCount}/12</span>
-              )}
+              <span className="ag-mob-seat-purse">₹{Number(t.purse || 0).toLocaleString('en-IN')}</span>
+              <span className="ag-mob-seat-cnt">{t.squadCount}/12</span>
+              <span className="ag-mob-seat-chev">{isSel ? '▴' : '▾'}</span>
             </div>
           </button>
         );
