@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.32';
+const APP_VERSION = 'v1.35';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -240,7 +240,18 @@ function SquadRosterContent({ team, myTeamId, liveStatsMap, onClose, onInspectPl
                     <div className="ag-squad-row-right">
                       {statText && <span className="ag-squad-stat">{statText}</span>}
                       <strong className="ag-squad-price">{formatINR(sp.boughtPrice)}</strong>
-                      <button type="button" className="ag-plus-btn" onClick={() => onInspectPlayer(sp)}>+</button>
+                      <button
+                        type="button"
+                        className="ag-plus-btn"
+                        onClick={() => onInspectPlayer(sp)}
+                        title={`View ${sp.name} stats & info`}
+                        aria-label={`View ${sp.name} info`}
+                      >
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <line x1="8" y1="7" x2="8" y2="11.5" />
+                          <circle cx="8" cy="4.4" r="0.9" fill="currentColor" stroke="none" />
+                        </svg>
+                      </button>
                     </div>
                   </div>
                 );
@@ -576,7 +587,7 @@ function AuctionGameInner() {
   const [tourneyModalTab, setTourneyModalTab] = useState(null);
   const [isSyncingBid, setIsSyncingBid] = useState(false);
   const [optimisticBid, setOptimisticBid] = useState(null);
-  const [stagedNextCard, setStagedNextCard] = useState(null);
+  const [bidLockInfo, setBidLockInfo] = useState(null);
   const [missedHammerToast, setMissedHammerToast] = useState(null);
   const [liveStatsMap, setLiveStatsMap] = useState({});
   const [cardImgMap, setCardImgMap] = useState({});
@@ -597,6 +608,9 @@ function AuctionGameInner() {
   const lastBidCountRef = useRef(0);
   const lastLeaderRef = useRef(null);
   const lastOutcomeKeyRef = useRef(null);
+  const bidLockTimerRef = useRef(null);
+  const malletLockRef = useRef({ key: null, minUntil: 0 });
+  const pendingPostHammerRef = useRef({ timerId: null, state: null, teamId: null });
   const versionRef = useRef(state?.version || 0);
   const initialSyncDoneRef = useRef(false);
   const mutatingRef = useRef(false);
@@ -929,44 +943,62 @@ function AuctionGameInner() {
     return null;
   }
 
-  function applyNewState(rawNext, nextTeamId = null, force = false) {
-    if (!rawNext) return;
-    const prevState = stateRef.current;
-    if (rawNext.delta && !prevState) {
-      fetchStateNow(true);
-      return;
+  function clearBidLock() {
+    if (bidLockTimerRef.current) {
+      clearTimeout(bidLockTimerRef.current);
+      bidLockTimerRef.current = null;
     }
-    const next = rawNext.delta && prevState
-      ? {
-          ...prevState,
-          ...rawNext,
-          delta: false,
-          teams: (prevState.teams || []).map((oldT) => {
-            const upd = (rawNext.teamUpdates || []).find((u) => u.id === oldT.id);
-            return upd ? { ...oldT, ...upd } : oldT;
-          })
-        }
-      : rawNext;
+    setBidLockInfo(null);
+  }
 
+  function triggerBidLock(message, durationMs = 700, playRejectBeep = false) {
+    if (bidLockTimerRef.current) clearTimeout(bidLockTimerRef.current);
+    setBidLockInfo({ message: message || '⛔ Bid already placed — wait & bid again' });
+    if (playRejectBeep) {
+      triggerHaptic([35, 45, 35]);
+      playTone(230, 0.11, 'sawtooth', 0.06);
+    }
+    bidLockTimerRef.current = setTimeout(() => {
+      bidLockTimerRef.current = null;
+      setBidLockInfo(null);
+    }, durationMs);
+  }
+
+  function clearPendingHammerHold() {
+    if (pendingPostHammerRef.current.timerId) {
+      clearTimeout(pendingPostHammerRef.current.timerId);
+      pendingPostHammerRef.current.timerId = null;
+    }
+    pendingPostHammerRef.current.state = null;
+    pendingPostHammerRef.current.teamId = null;
+  }
+
+  function resetClientSyncRefs() {
+    clearPendingHammerHold();
+    clearBidLock();
+    versionRef.current = 0;
+    lastOutcomeKeyRef.current = null;
+    lastSeenOutcomeLotRef.current = 0;
+    malletLockRef.current = { key: null, minUntil: 0 };
+  }
+
+  function commitStateNow(next, nextTeamId = null) {
+    if (!next) return;
+    const prevState = stateRef.current;
     const prevPlayerId = prevState?.currentPlayer?.id || null;
     const nextPlayerId = next.currentPlayer?.id || null;
     const playerSwitched = Boolean(nextPlayerId && nextPlayerId !== prevPlayerId);
     const phaseSwitched = Boolean(next.phase && next.phase !== prevState?.phase);
     const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== prevState?.lotNumber);
-    const verAdvanced = Boolean(next.version && next.version > versionRef.current);
-    const sameVerDiffBid = Boolean(next.version === versionRef.current && next.highestBid !== prevState?.highestBid);
 
-    // Reject stale responses from slower lambdas unless forcing a phase/lot jump or higher version
-    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && !verAdvanced && !sameVerDiffBid) return;
-    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && next.version && versionRef.current && next.version < versionRef.current) return;
+    versionRef.current = Math.max(versionRef.current, next.version || 0);
 
-    versionRef.current = next.version || 0;
-
-    // Anchor all deadlines from server remaining ms adjusted for half-RTT so all clients cross 0.0s together
+    // Anchor all deadlines from server remaining ms adjusted for elapsed hold time + half-RTT
     const recvNow = Date.now();
+    const holdElapsed = next._receivedAt ? Math.max(0, recvNow - next._receivedAt) : 0;
     const oneWayComp = rttMsRef.current > 0 && rttMsRef.current < 2500 ? Math.round(rttMsRef.current * 0.45) : 0;
     const calcDeadline = (msLeft, absEndsAt) => {
-      if (msLeft != null) return recvNow + Math.max(0, msLeft - oneWayComp);
+      if (msLeft != null) return recvNow + Math.max(0, msLeft - holdElapsed - oneWayComp);
       if (absEndsAt) return absEndsAt - serverOffsetRef.current;
       return null;
     };
@@ -982,6 +1014,13 @@ function AuctionGameInner() {
 
     if (next.phase === 'LOT_RESULT' && next.lotNumber) {
       lastSeenOutcomeLotRef.current = Math.max(lastSeenOutcomeLotRef.current, next.lotNumber);
+      if (next.lastLotOutcome) {
+        const lockKey = `${next.round}-${next.lotNumber}-${next.lastLotOutcome.status}`;
+        if (malletLockRef.current.key !== lockKey) {
+          const animMs = next.lastLotOutcome.status === 'SOLD' ? 2100 : 950;
+          malletLockRef.current = { key: lockKey, minUntil: recvNow + animMs };
+        }
+      }
     } else if (next.phase === 'AUCTION' && Array.isArray(next.recentOutcomes) && next.recentOutcomes.length > 0) {
       const newestOut = next.recentOutcomes[0];
       if (newestOut?.lotNumber && newestOut.lotNumber > lastSeenOutcomeLotRef.current && newestOut.lotNumber < (next.lotNumber || 0)) {
@@ -1013,7 +1052,6 @@ function AuctionGameInner() {
 
     stateRef.current = next;
     setState(next);
-    setStagedNextCard(null);
     setOptimisticBid((prev) => {
       if (!prev) return null;
       if (next.phase !== 'AUCTION' || next.currentPlayer?.id !== prev.playerId) return null;
@@ -1022,6 +1060,7 @@ function AuctionGameInner() {
     });
     if (playerSwitched || phaseSwitched || lotSwitched) {
       setBidErr('');
+      if (next.phase !== 'AUCTION' || lotSwitched) clearBidLock();
     }
     setReconnecting(false);
     saveSnapshot(next);
@@ -1033,6 +1072,89 @@ function AuctionGameInner() {
       setRoomId(next.roomId);
       localStorage.setItem('ipl_room_id', next.roomId);
     }
+  }
+
+  function applyNewState(rawNext, nextTeamId = null, force = false) {
+    if (!rawNext) return;
+    const prevState = pendingPostHammerRef.current.state || stateRef.current;
+    if (rawNext.delta && !prevState) {
+      fetchStateNow(true);
+      return;
+    }
+    const next = rawNext.delta && prevState
+      ? {
+          ...prevState,
+          ...rawNext,
+          delta: false,
+          teams: (prevState.teams || []).map((oldT) => {
+            const upd = (rawNext.teamUpdates || []).find((u) => u.id === oldT.id);
+            return upd ? { ...oldT, ...upd } : oldT;
+          })
+        }
+      : rawNext;
+
+    const sameRoom = Boolean(!prevState?.roomId || !next.roomId || prevState.roomId === next.roomId);
+    const incomingVer = Number(next.version || 0);
+    const knownVer = Number(versionRef.current || 0);
+
+    // Strictly reject older versions in the same room (prevents slow polls from rewinding Next Card -> Mallet)
+    if (sameRoom && incomingVer > 0 && knownVer > 0 && incomingVer < knownVer) {
+      return;
+    }
+
+    const prevPlayerId = prevState?.currentPlayer?.id || null;
+    const nextPlayerId = next.currentPlayer?.id || null;
+    const playerSwitched = Boolean(nextPlayerId && nextPlayerId !== prevPlayerId);
+    const phaseSwitched = Boolean(next.phase && next.phase !== prevState?.phase);
+    const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== prevState?.lotNumber);
+    const verAdvanced = Boolean(incomingVer && incomingVer > knownVer);
+    const sameVerDiffBid = Boolean(incomingVer === knownVer && next.highestBid !== prevState?.highestBid);
+
+    if (!force && !playerSwitched && !phaseSwitched && !lotSwitched && !verAdvanced && !sameVerDiffBid) return;
+
+    if (!sameRoom) {
+      clearPendingHammerHold();
+      lastOutcomeKeyRef.current = null;
+      lastSeenOutcomeLotRef.current = 0;
+      malletLockRef.current = { key: null, minUntil: 0 };
+      versionRef.current = 0;
+    }
+
+    // Hold post-hammer transition until the active mallet animation finishes playing cleanly
+    const liveUiState = stateRef.current;
+    const now = Date.now();
+    const holdingHammer =
+      sameRoom &&
+      liveUiState?.phase === 'LOT_RESULT' &&
+      !liveUiState?.paused &&
+      !next.paused &&
+      next.phase !== 'LOT_RESULT' &&
+      next.phase !== 'ANALYZED' &&
+      now < (malletLockRef.current.minUntil || 0);
+
+    if (holdingHammer) {
+      versionRef.current = Math.max(knownVer, incomingVer);
+      pendingPostHammerRef.current.state = { ...next, _receivedAt: now };
+      if (nextTeamId) pendingPostHammerRef.current.teamId = nextTeamId;
+      if (!pendingPostHammerRef.current.timerId) {
+        const waitMs = Math.max(20, malletLockRef.current.minUntil - now);
+        pendingPostHammerRef.current.timerId = setTimeout(() => {
+          const flushed = pendingPostHammerRef.current.state;
+          const flushedTeamId = pendingPostHammerRef.current.teamId;
+          pendingPostHammerRef.current.timerId = null;
+          pendingPostHammerRef.current.state = null;
+          pendingPostHammerRef.current.teamId = null;
+          if (flushed) commitStateNow(flushed, flushedTeamId);
+        }, waitMs);
+      }
+      return;
+    }
+
+    if (pendingPostHammerRef.current.timerId && (next.phase === 'LOT_RESULT' || next.phase === 'ANALYZED' || !sameRoom)) {
+      if (next.phase !== 'LOT_RESULT') clearPendingHammerHold();
+    }
+
+    commitStateNow(next, nextTeamId);
   }
 
   useEffect(() => {
@@ -1067,7 +1189,7 @@ function AuctionGameInner() {
     const quitFinishedSession = () => {
       fetch(`/api/auction/state?roomId=${encodeURIComponent(roomId || state.roomId)}`).catch(() => {});
       clearSavedGame();
-      versionRef.current = 0;
+      resetClientSyncRefs();
       setShowQuitModal(false);
       setModalTeamId(null);
       setInspectedPlayer(null);
@@ -1214,6 +1336,17 @@ function AuctionGameInner() {
         }
         const cur = stateRef.current;
         if (!pulse?.v || pulse.v <= versionRef.current) return;
+        if (
+          pulse.p === 'AUCTION' &&
+          cur?.phase === 'AUCTION' &&
+          pulse.l === cur.lotNumber &&
+          pulse.hbi &&
+          pulse.hbi !== teamId &&
+          Number(pulse.bc || 0) > Number(cur.bidCount || 0)
+        ) {
+          const oppName = cur.teams?.find((t) => t.id === pulse.hbi)?.name || 'Another team';
+          triggerBidLock(`⛔ ${oppName} just bid ${formatINR(pulse.hb)}!`, 650, false);
+        }
         const needFull = !cur || cur.phase !== pulse.p || cur.lotNumber !== pulse.l;
         fetchStateNow(needFull, !needFull);
       },
@@ -1264,6 +1397,10 @@ function AuctionGameInner() {
 
     async function runPoll(forceFresh = false) {
       if (!alive) return;
+      if (pendingPostHammerRef.current.timerId) {
+        scheduleNext(500);
+        return;
+      }
       if (inFlightSeq > 0 && !forceFresh) {
         scheduleNext(140);
         return;
@@ -1426,23 +1563,10 @@ function AuctionGameInner() {
     };
   }, [state?.phase, state?.currentPlayer?.id, state?.nextPlayerId, state?.lotNumber, roomId, teamId]);
 
-  // If LOT_RESULT finishes while connection is slow, snap visually to the pre-stashed next card immediately until server confirms
-  useEffect(() => {
-    if (!state || state.paused || state.phase !== 'LOT_RESULT') return;
-    const dl = deadlinesRef.current.lotResultDeadline;
-    const nextId = state.nextPlayerIds?.[0] || state.nextPlayerId;
-    if (!dl || !nextId) return;
-    const waitMs = Math.max(40, dl - Date.now() + 180);
-    const id = setTimeout(() => {
-      const cur = stateRef.current;
-      if (!cur || cur.paused || cur.phase !== 'LOT_RESULT') return;
-      const stashed = (Array.isArray(cur.nextPlayers) && cur.nextPlayers.find((x) => x.id === nextId)) || cardStashRef.current.get(nextId);
-      if (stashed) {
-        setStagedNextCard({ player: stashed, fromLot: cur.lotNumber });
-      }
-    }, waitMs);
-    return () => clearTimeout(id);
-  }, [state?.version, state?.phase, state?.paused, state?.lotResultEndsAt, state?.nextPlayerId]);
+  useEffect(() => () => {
+    clearPendingHammerHold();
+    clearBidLock();
+  }, []);
 
   useEffect(() => {
     if (!state) return;
@@ -1460,9 +1584,15 @@ function AuctionGameInner() {
         lastBidCountRef.current = bidCountNow;
         if (prevLeader === teamId && newLeader && newLeader !== teamId) {
           playOutbidAlert();
-        } else if (newLeader !== teamId) {
+          if (!bidLockTimerRef.current) {
+            triggerBidLock(`⛔ Outbid! ${state.highestBidderName || 'Opponent'} bid ${formatINR(state.highestBid)}`, 650, false);
+          }
+        } else if (newLeader && newLeader !== teamId) {
           playTone(620, 0.08, 'triangle', 0.08);
           setTimeout(() => playTone(880, 0.09, 'triangle', 0.06), 55);
+          if (!bidLockTimerRef.current) {
+            triggerBidLock(`⛔ ${state.highestBidderName || 'Opponent'} bid ${formatINR(state.highestBid)}`, 600, false);
+          }
         }
       }
       lastLeaderRef.current = newLeader;
@@ -1543,7 +1673,7 @@ function AuctionGameInner() {
     e.preventDefault();
     const res = await apiPost('/create', { hostName });
     if (!res.ok) return setLandingErr(res.error);
-    versionRef.current = 0;
+    resetClientSyncRefs();
     applyNewState(res.state, res.teamId, true);
   }
 
@@ -1551,12 +1681,12 @@ function AuctionGameInner() {
     e.preventDefault();
     const res = await apiPost('/join', { roomId: joinRoomId, password: joinPin, teamName: joinName, spectate: spectateMode });
     if (!res.ok) return setLandingErr(res.error);
-    versionRef.current = 0;
+    resetClientSyncRefs();
     applyNewState(res.state, res.teamId, true);
   }
 
   async function placeInstantBid(amount, stepIncrement = 0) {
-    if (!state?.currentPlayer || mutatingRef.current) return;
+    if (!state?.currentPlayer || mutatingRef.current || bidLockInfo) return;
     const me = state.teams.find((t) => t.id === teamId);
     if (!me || state.phase !== 'AUCTION') return;
 
@@ -1600,12 +1730,17 @@ function AuctionGameInner() {
         playerId: bidPlayerId
       });
       if (res.state) {
-        applyNewState(res.state, null, false);
+        applyNewState(res.state, null, Boolean(res.concurrentReject));
       }
       if (!res.ok) {
         setOptimisticBid(null);
-        setBidErr(res.error);
-        setTimeout(() => setBidErr(''), 2800);
+        if (res.concurrentReject) {
+          setBidErr('');
+          triggerBidLock(res.error || '⛔ Bid already placed at the same time — bid again!', 850, true);
+        } else {
+          setBidErr(res.error);
+          setTimeout(() => setBidErr(''), 2800);
+        }
       }
     } finally {
       mutatingRef.current = false;
@@ -1643,7 +1778,7 @@ function AuctionGameInner() {
       } catch {}
     }
     clearSavedGame();
-    versionRef.current = 0;
+    resetClientSyncRefs();
     setRolesDraft({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
     setState(null);
     setRoomId(null);
@@ -1765,29 +1900,26 @@ function AuctionGameInner() {
 
   const isSpectator = Boolean(state.isSpectator) || teamId === 'SPECTATOR';
   const me = isSpectator ? null : state.teams.find((t) => t.id === teamId);
-  const usingStagedCard = Boolean(stagedNextCard?.player && state.phase === 'LOT_RESULT' && stagedNextCard.fromLot === state.lotNumber && !state.paused);
-  const p = usingStagedCard ? stagedNextCard.player : state.currentPlayer;
+  const p = state.currentPlayer;
 
-  const optActive = Boolean(!usingStagedCard && optimisticBid && p && optimisticBid.playerId === p.id && state.phase === 'AUCTION');
+  const optActive = Boolean(optimisticBid && p && optimisticBid.playerId === p.id && state.phase === 'AUCTION');
   const displayTeams = optActive
     ? state.teams.map((t) =>
         t.id === optimisticBid.teamId
           ? { ...t, currentLotBid: optimisticBid.amount, currentLotStep: optimisticBid.step, currentLotBidSeq: optimisticBid.seq }
           : t
       )
-    : usingStagedCard
-    ? state.teams.map((t) => ({ ...t, currentLotBid: null, currentLotStep: null }))
     : state.teams;
-  const displayHighestBid = usingStagedCard ? null : (optActive ? optimisticBid.amount : state.highestBid);
-  const displayHighestBidderId = usingStagedCard ? null : (optActive ? optimisticBid.teamId : state.highestBidderId);
-  const displayHighestBidderName = usingStagedCard ? null : (optActive ? optimisticBid.teamName : state.highestBidderName);
-  const bidCount = usingStagedCard ? 0 : ((state.bidCount || 0) + (optActive && (state.highestBid === null || optimisticBid.amount > state.highestBid) ? 1 : 0));
+  const displayHighestBid = optActive ? optimisticBid.amount : state.highestBid;
+  const displayHighestBidderId = optActive ? optimisticBid.teamId : state.highestBidderId;
+  const displayHighestBidderName = optActive ? optimisticBid.teamName : state.highestBidderName;
+  const bidCount = (state.bidCount || 0) + (optActive && (state.highestBid === null || optimisticBid.amount > state.highestBid) ? 1 : 0);
 
   const isLeader = displayHighestBidderId === me?.id;
-  const isSkipped = !usingStagedCard && me?.skippedCurrent;
+  const isSkipped = me?.skippedCurrent;
   const isPaused = Boolean(state.paused);
   const canHostPause = Boolean(me?.isHost && ['AUCTION', 'LOT_RESULT', 'ROLE_SELECTION'].includes(state.phase));
-  const cannotBid = isPaused || usingStagedCard || state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid;
+  const cannotBid = isPaused || state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid || Boolean(bidLockInfo);
   const isRound2 = Number(state.round) >= 2;
   const idleLimitMs = (state.rules?.idleTimerSeconds || (isRound2 ? 10 : 15)) * 1000;
   const bidLimitMs = (state.rules?.bidTimerSeconds || (isRound2 ? 6 : 10)) * 1000;
@@ -1813,7 +1945,7 @@ function AuctionGameInner() {
 
   const inAuctionView = state.phase === 'AUCTION' || state.phase === 'LOT_RESULT';
   const modalTeam = modalTeamId ? state.teams.find((t) => t.id === modalTeamId) : null;
-  const lotOutcome = !usingStagedCard && state.phase === 'LOT_RESULT' ? state.lastLotOutcome : null;
+  const lotOutcome = state.phase === 'LOT_RESULT' ? state.lastLotOutcome : null;
   const isBigLotSale = Boolean(
     lotOutcome?.status === 'SOLD' &&
       (lotOutcome.player?.era === 'Legend' || (lotOutcome.player?.basePrice || 0) >= 2000 || (lotOutcome.price || 0) >= 3500)
@@ -2123,7 +2255,7 @@ function AuctionGameInner() {
                   </div>
                 )}
                 {!isPaused && lotOutcome && (
-                  <div className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
+                  <div key={`outcome-${state.round}-${state.lotNumber}-${lotOutcome.status}`} className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
                     {lotOutcome.status === 'SOLD' && <WoodMalletSvg />}
                     <div className={`ag-stamp ${lotOutcome.status === 'SOLD' ? 'sold' : 'unsold'}`}>
                       {lotOutcome.status === 'SOLD' ? 'SOLD!' : 'UNSOLD'}
@@ -2209,10 +2341,10 @@ function AuctionGameInner() {
                   </div>
 
                   <AuctionCountdownBar
-                    phase={usingStagedCard ? 'AUCTION' : state.phase}
+                    phase={state.phase}
                     paused={isPaused}
-                    stagingNext={usingStagedCard}
-                    hasTimer={!usingStagedCard && (Boolean(state.timerEndsAt) || state.timerMsLeft != null)}
+                    stagingNext={false}
+                    hasTimer={Boolean(state.timerEndsAt) || state.timerMsLeft != null}
                     isSyncingBid={isSyncingBid}
                     optActive={optActive}
                     idleLimitMs={idleLimitMs}
@@ -2232,7 +2364,16 @@ function AuctionGameInner() {
                   </div>
                 ) : (
                   <div className="ag-actions-dock">
-                    <div className="ag-bid-buttons-grid" style={{ gridTemplateColumns: `repeat(${quickButtons.length}, minmax(0, 1fr))` }}>
+                    {bidLockInfo && (
+                      <div className="ag-bid-lock-pill" role="status">
+                        <span className="ag-bid-lock-dot" aria-hidden="true" />
+                        <span>{bidLockInfo.message}</span>
+                      </div>
+                    )}
+                    <div
+                      className={`ag-bid-buttons-grid ${bidLockInfo ? 'is-bid-locked' : ''}`}
+                      style={{ gridTemplateColumns: `repeat(${quickButtons.length}, minmax(0, 1fr))` }}
+                    >
                       {quickButtons.map((btn) => (
                         <button
                           key={btn.label}
@@ -2251,7 +2392,7 @@ function AuctionGameInner() {
                       <button
                         type="button"
                         className="ag-btn ag-btn-danger-outline ag-skip-btn"
-                        disabled={isPaused || usingStagedCard || state.phase !== 'AUCTION' || isLeader || isSkipped}
+                        disabled={isPaused || state.phase !== 'AUCTION' || isLeader || isSkipped}
                         onClick={handleSkip}
                       >
                         SKIP ❌

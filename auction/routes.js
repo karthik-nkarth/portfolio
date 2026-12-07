@@ -272,9 +272,10 @@ export function createAuctionRouter(getDb) {
     try {
       const result = await service.placeBid(req.body || {});
       if (result.error) {
-        return res.status(400).json({
+        return res.status(result.status || 400).json({
           ok: false,
           error: result.error,
+          concurrentReject: Boolean(result.concurrentReject),
           state: result.latestRoom ? serializeRoom(result.latestRoom, req.body?.teamId) : undefined
         });
       }

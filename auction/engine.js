@@ -1468,7 +1468,7 @@ export function createAuctionService(getDb, options = {}) {
 
   // Serialize intra-lambda writes with FIFO queue, and use atomic Firestore transactions
   // so multi-lambda serverless deployments (Vercel) always share live bids & 10s timer resets.
-  async function runRoomTx(roomId, mutator) {
+  async function runRoomTx(roomId, mutator, txOpts = {}) {
     return enqueueRoomWrite(roomId, async () => {
       const db = getDb();
       const now = Date.now();
@@ -1564,6 +1564,16 @@ export function createAuctionService(getDb, options = {}) {
             if (!latestSnap.exists) return { error: 'Room not found.', status: 404 };
             const latestRoom = latestSnap.data();
             cacheRoom(latestRoom);
+            if (txOpts.rejectOnContention) {
+              return {
+                error: latestRoom?.highestBid != null
+                  ? `⛔ Simultaneous bid rejected — price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
+                  : '⛔ Another bid arrived at the exact same moment. Tap again.',
+                status: 409,
+                concurrentReject: true,
+                latestRoom
+              };
+            }
             return { room: latestRoom };
           }
         }
@@ -1891,22 +1901,22 @@ export function createAuctionService(getDb, options = {}) {
       const minInc = getMinIncrementForBidCount(room.bidCount || 0);
       const hasExpected = expectedBid !== undefined;
       const clientExpectedBid = expectedBid === null ? null : Number(expectedBid);
+      const liveBid = room.highestBid === null ? null : Number(room.highestBid);
       const clientBidCount = Number.isFinite(Number(expectedBidCount)) ? Number(expectedBidCount) : null;
-      const bidDelta = clientBidCount !== null ? (room.bidCount || 0) - clientBidCount : 0;
-      const stepNum = Number(stepIncrement);
+      const liveBidCount = Number(room.bidCount || 0);
 
-      // Smoothly step concurrent same-moment clicks 1-by-1 without jumping +300/+400
-      if (hasExpected && room.highestBid !== null && bidDelta >= 1 && bidDelta <= 2) {
-        if (clientExpectedBid === null && (room.bidCount || 0) <= 2) {
-          const effectiveStep = Number.isFinite(stepNum) && stepNum > 0 ? Math.max(minInc, stepNum) : minInc;
-          if (minInc <= (Number.isFinite(stepNum) && stepNum > 0 ? stepNum : 100)) {
-            val = room.highestBid + effectiveStep;
-          }
-        } else if (clientExpectedBid !== null && room.highestBid > clientExpectedBid) {
-          if (Number.isFinite(stepNum) && stepNum > 0 && minInc <= stepNum && room.highestBid - clientExpectedBid <= minInc * 2) {
-            val = room.highestBid + stepNum;
-          }
-        }
+      // Strict atomic concurrency guard: never auto-bump someone's bid on top of a same-second opponent bid;
+      // reject the second arrival cleanly so only one bid lands and the other manager can decide & bid again.
+      if (hasExpected && (clientExpectedBid !== liveBid || (clientBidCount !== null && clientBidCount !== liveBidCount))) {
+        const leaderName = room.teams.find((t) => t.id === room.highestBidderId)?.name || 'Another team';
+        return {
+          error: liveBid !== null
+            ? `⛔ Bid not taken — ${leaderName} already placed ₹${liveBid.toLocaleString('en-IN')} at the same time! Bid again.`
+            : '⛔ Price just updated — tap again to bid.',
+          status: 409,
+          concurrentReject: true,
+          latestRoom: structuredClone(room)
+        };
       }
 
       if (room.highestBid === null && val < cp.basePrice) {
@@ -1955,7 +1965,7 @@ export function createAuctionService(getDb, options = {}) {
       );
       if (otherActive.length === 0) resolveCurrentLot(room, 'All other teams passed');
       return {};
-    });
+    }, { rejectOnContention: true });
   }
 
   async function skipLot({ roomId, teamId, actionId, playerId }) {
