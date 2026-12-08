@@ -332,13 +332,16 @@ function assignBattingSlots(battingContributors) {
     const key = zone === 'Top Order' ? 'topOrder' : zone === 'Middle Order' ? 'middleOrder' : 'lowerOrder';
     const baseRating = p.ratings?.[key] || 0;
     const sr = Number(p.stats?.strikeRate || 0);
+    const avg = Number(p.stats?.average || 0);
+    const srScore = sr > 0 ? clamp(15, 100, 58 + (sr - 130) * 0.72) : 15;
+    const avgScore = avg > 0 ? clamp(15, 100, 58 + (avg - 25) * 1.65) : 15;
     let blended = baseRating;
     if (zone === 'Top Order') {
-      const srScore = sr > 0 ? clamp(10, 100, 55 + (sr - 130) * 0.78) : 10;
-      blended = baseRating * 0.68 + srScore * 0.32;
+      blended = baseRating * 0.68 + srScore * 0.16 + avgScore * 0.16;
+    } else if (zone === 'Middle Order') {
+      blended = baseRating * 0.70 + srScore * 0.14 + avgScore * 0.16;
     } else if (zone === 'Lower Order') {
-      const srScore = sr > 0 ? clamp(10, 100, 62 + (sr - 138) * 0.85) : 10;
-      blended = baseRating * 0.65 + srScore * 0.35;
+      blended = baseRating * 0.68 + srScore * 0.22 + avgScore * 0.10;
     }
     return Math.round(blended * fitFactor(p, zone));
   };
@@ -397,10 +400,15 @@ function assignBattingSlots(battingContributors) {
   const lowHitters = lowSlots.filter((p) => p.role !== 'Bowler' || (p.ratings?.lowerOrder || 0) >= 55);
   const lowEvalPool = lowHitters.length > 0 ? lowHitters : lowSlots.slice(0, 2);
   const lowAvgSR = avgField(lowEvalPool, (p) => Number(p.stats?.strikeRate || 0));
+  const lowAvgBatAvg = avgField(lowEvalPool, (p) => Number(p.stats?.average || 0));
 
-  const topSRAdj = Math.round(clamp(-8, 4, (topAvgSR - 146) * 0.14)) + (topAvgBatAvg >= 38 ? 1 : topAvgBatAvg < 26 ? -2 : 0);
-  const midSRAdj = (midAvgSR >= 146 ? 3 : midAvgSR >= 138 ? 1 : midAvgSR < 128 ? -4 : 0) + (midAvgBatAvg >= 32 ? 2 : midAvgBatAvg < 23 ? -3 : 0);
-  const lowSRAdj = Math.round(clamp(-8, 8, (lowAvgSR - 142) * 0.22));
+  const topBatAvgAdj = topAvgBatAvg > 0 ? Math.round(clamp(-6, 5, (topAvgBatAvg - 33) * 0.35)) : 0;
+  const midBatAvgAdj = midAvgBatAvg > 0 ? Math.round(clamp(-6, 5, (midAvgBatAvg - 30) * 0.36)) : 0;
+  const lowBatAvgAdj = lowAvgBatAvg > 0 ? Math.round(clamp(-4, 4, (lowAvgBatAvg - 27) * 0.28)) : 0;
+
+  const topSRAdj = Math.round(clamp(-6, 4, (topAvgSR - 144) * 0.14)) + topBatAvgAdj;
+  const midSRAdj = (midAvgSR >= 148 ? 3 : midAvgSR >= 139 ? 1 : midAvgSR < 128 ? -4 : 0) + midBatAvgAdj;
+  const lowSRAdj = Math.round(clamp(-7, 6, (lowAvgSR - 142) * 0.20)) + lowBatAvgAdj;
 
   return {
     topRatings: topSlots.map((p) => effScore(p, 'Top Order')),
@@ -412,6 +420,9 @@ function assignBattingSlots(battingContributors) {
     topAvgSR: Math.round(topAvgSR * 10) / 10,
     midAvgSR: Math.round(midAvgSR * 10) / 10,
     lowAvgSR: Math.round(lowAvgSR * 10) / 10,
+    topAvgBatAvg: Math.round(topAvgBatAvg * 10) / 10,
+    midAvgBatAvg: Math.round(midAvgBatAvg * 10) / 10,
+    lowAvgBatAvg: Math.round(lowAvgBatAvg * 10) / 10,
     topSynergy: topHasLR ? 3 : 0,
     midSynergy: midLowHasLR ? 3 : 0,
     topHasLR,
@@ -925,7 +936,11 @@ export function scoreSingleTeam(team) {
       naturalMidCount: batFit.naturalMidCount,
       naturalLowCount: batFit.naturalLowCount,
       topAvgSR: batFit.topAvgSR,
+      midAvgSR: batFit.midAvgSR,
       lowAvgSR: batFit.lowAvgSR,
+      topAvgBatAvg: batFit.topAvgBatAvg,
+      midAvgBatAvg: batFit.midAvgBatAvg,
+      lowAvgBatAvg: batFit.lowAvgBatAvg,
       pushedOutOfPosition: batFit.pushedOutOfPosition,
       captainChemistry: chem,
       capableCount: bowlFit.capableCount,
@@ -1018,9 +1033,11 @@ function buildPostMortem(entry, winner, criteriaLabels) {
       reasonDetail = `Impact Sub choice ${impName} (${primary.mine}) had lower X-factor impact than ${winner.teamName}'s sub; reserving a versatile high-impact finisher/bowler for 12th man helps.`;
     }
   } else if (primary?.key === 'topOrderBatting') {
-    reasonDetail = `Top-order firepower lagged (unit avg ${diag.topAvgSR || '-'} SR) against ${winner.teamName}; explosive high-strike-rate openers earn major extra points.`;
+    reasonDetail = `Top-order firepower & consistency lagged (unit avg ${diag.topAvgSR || '-'} SR, ${diag.topAvgBatAvg || '-'} AVG) against ${winner.teamName}; high-average + high-SR openers earn major points.`;
+  } else if (primary?.key === 'middleOrderBatting' && pushedList.length === 0) {
+    reasonDetail = `Middle-order consistency & tempo (unit avg ${diag.midAvgBatAvg || '-'} AVG, ${diag.midAvgSR || '-'} SR) trailed ${winner.teamName}; high-average middle-order anchors lift points.`;
   } else if (primary?.key === 'lowerOrderBatting' && pushedList.length === 0) {
-    reasonDetail = `Lower-order finishing strike rate (unit avg ${diag.lowAvgSR || '-'} SR) trailed ${winner.teamName}; drafting faster finishers boosts finishing points sharply.`;
+    reasonDetail = `Lower-order finishing output (unit avg ${diag.lowAvgSR || '-'} SR, ${diag.lowAvgBatAvg || '-'} AVG) trailed ${winner.teamName}; faster, reliable finishers boost finishing points sharply.`;
   } else if ((primary?.key === 'middleOrderBatting' || primary?.key === 'lowerOrderBatting' || primary?.key === 'overallBalance') && pushedList.length > 0) {
     const sample = pushedList.slice(0, 2).map((x) => `${x.name} (${x.natural} forced into ${x.forcedInto})`).join(', ');
     reasonDetail = `${diag.naturalTopCount >= 4 ? `Overloaded Top Order (${diag.naturalTopCount} openers/top-order picks) pushed ` : ''}${sample} out of position, damaging batting effectiveness; drafting dedicated ${primary.key === 'lowerOrderBatting' ? 'finishers' : 'middle-order batsmen'} fixes this.`;

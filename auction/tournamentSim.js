@@ -306,6 +306,11 @@ function pickMatchPotm(winnerEntry, squad, stadium, randFn = Math.random) {
     if (bowlPeak >= 74 && bsr > 0 && bsr <= 19.2) {
       score += bsr <= 17.0 ? 4.5 : 2.5;
     }
+    const batAvg = Number(pl.stats?.average || 0);
+    const batSr = Number(pl.stats?.strikeRate || 0);
+    if (pl.role !== 'Bowler' && batAvg >= 37 && batSr >= 136) {
+      score += batAvg >= 42 ? 3.5 : 2.0;
+    }
     if (winnerEntry?.roles?.captain?.id === pl.id) score += 4;
     score += (randFn() - 0.5) * 14;
     return { pl, score };
@@ -696,7 +701,8 @@ function computeSeasonPlayerAwards(allMatches, qualified, squadLookup, championI
         if (e.role === 'Bowler' && (e.ratings.batting || 0) < 40) return 0.03;
         const posMul = e.battingPosition === 'Top Order' ? 1.38 : e.battingPosition === 'Middle Order' ? 1.08 : 0.68;
         const srBoost = 0.85 + Math.min(0.45, Math.max(0, (Number(e.stats.strikeRate || 130) - 125) / 140));
-        const base = Math.max(15, (e.ratings.batting || 50) * posMul * srBoost);
+        const avgBoost = 0.84 + Math.min(0.42, Math.max(0, (Number(e.stats.average || 24) - 20) / 55));
+        const base = Math.max(15, (e.ratings.batting || 50) * posMul * srBoost * avgBoost);
         return base * (0.55 + randFn() * 0.95);
       });
       const totalBatW = batWeights.reduce((a, b) => a + b, 0) || 1;

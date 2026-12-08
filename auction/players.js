@@ -379,6 +379,42 @@ function adjustSkillWithBowlingStats(curatedSkill, { economy = 0, bowlingStrikeR
   return clampRating(25, 99, Math.round(curatedSkill * (1 - statWeight) + statBowlIndex * statWeight));
 }
 
+function adjustBattingRatingsWithStats({
+  rawBatting,
+  rawTopOrder,
+  rawMiddleOrder,
+  rawLowerOrder,
+  runs = 0,
+  strikeRate = 0,
+  average = 0,
+  role = ''
+}) {
+  if (role === 'Bowler' || rawBatting < 60 || runs < 350 || strikeRate <= 0 || average <= 0) {
+    return {
+      batting: rawBatting,
+      topOrder: rawTopOrder,
+      middleOrder: rawMiddleOrder,
+      lowerOrder: rawLowerOrder
+    };
+  }
+
+  const srScore = clampRating(48, 99, Math.round(80 + (strikeRate - 132) * 0.52));
+  const avgScore = clampRating(45, 99, Math.round(82 + (average - 30.0) * 1.15));
+  const statBatIndex = srScore * 0.50 + avgScore * 0.50;
+
+  const statWeight = runs >= 1000 ? 0.22 : 0.15;
+  const batting = clampRating(30, 99, Math.round(rawBatting * (1 - statWeight) + statBatIndex * statWeight));
+  const batDelta = batting - rawBatting;
+
+  const shiftZone = (val) => (val >= 52 ? clampRating(30, 99, val + batDelta) : val);
+  return {
+    batting,
+    topOrder: shiftZone(rawTopOrder),
+    middleOrder: shiftZone(rawMiddleOrder),
+    lowerOrder: shiftZone(rawLowerOrder)
+  };
+}
+
 function computeBasePrice(overall) {
   if (overall >= 94) return 3500;
   if (overall >= 90) return 2500;
@@ -392,9 +428,20 @@ function expandPlayer(row) {
   const [
     id, name, country, era, role, battingPosition, bowlingType, battingStyle, bowlingStyle,
     wikiTitle, primeNote, matches, runs, strikeRate, average, wickets, economy,
-    batting, topOrder, middleOrder, lowerOrder, rawPaceBowling, rawSpinBowling, fielding,
+    rawBatting, rawTopOrder, rawMiddleOrder, rawLowerOrder, rawPaceBowling, rawSpinBowling, fielding,
     wicketkeeping, captaincy, rawImpact
   ] = row;
+
+  const { batting, topOrder, middleOrder, lowerOrder } = adjustBattingRatingsWithStats({
+    rawBatting,
+    rawTopOrder,
+    rawMiddleOrder,
+    rawLowerOrder,
+    runs,
+    strikeRate,
+    average,
+    role
+  });
 
   const rawBowlSkill = Math.max(rawPaceBowling, rawSpinBowling);
   const bowlingStrikeRate = computeBowlingStrikeRate({
@@ -417,6 +464,9 @@ function expandPlayer(row) {
     const bsrEdge = bowlingStrikeRate <= 17.5 ? 2 : bowlingStrikeRate <= 19.8 ? 1 : bowlingStrikeRate >= 29.0 ? -2 : 0;
     const econEdge = economy > 0 && economy <= 7.5 ? 1 : economy >= 9.3 ? -1 : 0;
     impact = clampRating(40, 99, rawImpact + bsrEdge + econEdge);
+  } else if (role !== 'Bowler' && runs >= 800 && average > 0 && strikeRate > 0) {
+    const batComboEdge = average >= 38 && strikeRate >= 145 ? 1 : (average < 25 && strikeRate < 130 ? -1 : 0);
+    impact = clampRating(40, 99, rawImpact + batComboEdge);
   }
 
   let primarySkill = batting;
