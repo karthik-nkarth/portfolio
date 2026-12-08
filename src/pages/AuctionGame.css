@@ -991,6 +991,7 @@
 .ag-player-name { font-size: clamp(1.38rem, 2.2vw, 2rem); font-weight: 900; line-height: 1.1; margin: 0 0 4px; }
 .ag-player-sub { font-size: clamp(0.74rem, 0.9vw, 0.88rem); line-height: 1.25; }
 .ag-stats-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+.ag-stats-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ag-stat-box { background: rgba(7, 11, 20, 0.68); border: 1px solid var(--border); border-radius: 10px; padding: clamp(5px, 0.9dvh, 9px) 4px; text-align: center; }
 .ag-stat-box span { display: block; font-size: 0.62rem; color: #94a3b8; }
 .ag-stat-box strong { font-family: ui-monospace, monospace; font-size: clamp(0.84rem, 1vw, 0.98rem); }

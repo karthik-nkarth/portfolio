@@ -465,10 +465,16 @@ function isDeathPacer(p) {
 }
 
 export function buildPlayerScoutingProfile(player) {
-  if (!player) return { roleTag: '', specialtyTag: null, scoutSpotlight: null };
+  if (!player) return { roleTag: '', specialtyTag: null, countsAsBatter: true, countsAsBowler: false, scoutSpotlight: null };
   const pos = player.battingPosition || 'Middle Order';
-  const isPP = isPPPacer(player);
-  const isDeath = isDeathPacer(player);
+  const countsAsBatter = player.role !== 'Bowler' || (player.ratings?.batting || 0) >= 60;
+  const minBowlSkill = player.role === 'All-Rounder' ? 60 : 65;
+  const countsAsBowler =
+    (player.ratings?.paceBowling || 0) >= minBowlSkill ||
+    (player.ratings?.spinBowling || 0) >= minBowlSkill;
+
+  const isPP = countsAsBowler && isPPPacer(player);
+  const isDeath = countsAsBowler && isDeathPacer(player);
   const isLeftArm = isLeftArmStyle(player);
   const isWristSpin = /legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
 
@@ -506,7 +512,9 @@ export function buildPlayerScoutingProfile(player) {
         : pos === 'Middle Order'
         ? 'Middle Order AR'
         : 'Lower Order AR';
-    specialtyTag = player.bowlingType === 'Pace' ? paceSpecialty : player.bowlingType === 'Spin' ? spinSpecialty : null;
+    if (countsAsBowler) {
+      specialtyTag = player.bowlingType === 'Pace' ? paceSpecialty : player.bowlingType === 'Spin' ? spinSpecialty : null;
+    }
   }
 
   const rawNote = String(player.primeNote || '').trim();
@@ -517,11 +525,11 @@ export function buildPlayerScoutingProfile(player) {
   const handPrefix = isLeftArm ? 'LH' : 'RH';
   const variationTags = [];
   if (player.isOverseas) variationTags.push('OS');
-  if (player.role !== 'Bowler') variationTags.push(player.battingStyle === 'LHB' ? 'LHB' : 'RHB');
+  if (countsAsBatter) variationTags.push(player.battingStyle === 'LHB' ? 'LHB' : 'RHB');
   if (player.role === 'Wicketkeeper') variationTags.push('WK');
-  if (player.bowlingType === 'Pace') {
+  if (countsAsBowler && player.bowlingType === 'Pace') {
     variationTags.push(`${handPrefix}.PACE`);
-  } else if (player.bowlingType === 'Spin') {
+  } else if (countsAsBowler && player.bowlingType === 'Spin') {
     const isOffOrOrtho = /offbreak|orthodox/i.test(player.bowlingStyle || '') && !/legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
     variationTags.push(`${handPrefix}.${isOffOrOrtho ? 'OS' : 'LS'}`);
   }
@@ -529,9 +537,9 @@ export function buildPlayerScoutingProfile(player) {
   const st = player.stats || {};
   const bsr = getBowlingStrikeRate(player);
   let careerLine = `${st.matches || 0} IPL Matches`;
-  if (player.role === 'Bowler') {
+  if (countsAsBowler && !countsAsBatter) {
     careerLine += ` • ${st.wickets || 0} Wkts • ${Number(st.economy || 0).toFixed(2)} Econ${bsr > 0 ? ` • ${bsr.toFixed(1)} B.SR` : ''}`;
-  } else if (player.role === 'All-Rounder') {
+  } else if (countsAsBowler && countsAsBatter) {
     careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs • ${st.wickets || 0} Wkts${(st.wickets || 0) >= 20 && bsr > 0 ? ` (${bsr.toFixed(1)} B.SR)` : ''}`;
   } else {
     careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs @ ${Number(st.strikeRate || 0).toFixed(1)} SR`;
@@ -540,6 +548,8 @@ export function buildPlayerScoutingProfile(player) {
   return {
     roleTag,
     specialtyTag,
+    countsAsBatter,
+    countsAsBowler,
     scoutSpotlight: {
       eraBadge,
       headlineRecord,
@@ -1100,6 +1110,7 @@ function serializePlayerPublic(player, includeRatings = false, includeSpotlight 
     era: player.era, role: player.role, battingStyle: player.battingStyle, bowlingStyle: player.bowlingStyle,
     battingPosition: player.battingPosition, bowlingType: player.bowlingType,
     roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag,
+    countsAsBatter: scouting.countsAsBatter, countsAsBowler: scouting.countsAsBowler,
     stats: player.stats, basePrice: player.basePrice, boughtPrice: player.boughtPrice ?? null, boughtRound: player.boughtRound ?? null
   };
   if (includeSpotlight) {

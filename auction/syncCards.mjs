@@ -163,6 +163,8 @@ async function main() {
         bowlingType: pl.bowlingType,
         roleTag: scouting.roleTag,
         specialtyTag: scouting.specialtyTag,
+        countsAsBatter: scouting.countsAsBatter,
+        countsAsBowler: scouting.countsAsBowler,
         scoutSpotlight: scouting.scoutSpotlight,
         stats: pl.stats,
         basePrice: pl.basePrice,

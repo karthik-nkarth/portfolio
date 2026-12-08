@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.37';
+const APP_VERSION = 'v1.38';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -76,6 +76,19 @@ function useIsDesktopArena() {
 }
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 
+function getPlayerStatFlags(player, stats) {
+  const st = stats || player?.stats || {};
+  const wkts = Number(st.wickets || 0);
+  const showBat = player?.countsAsBatter !== undefined
+    ? Boolean(player.countsAsBatter)
+    : player?.role !== 'Bowler';
+  const showBowl = player?.countsAsBowler !== undefined
+    ? Boolean(player.countsAsBowler)
+    : (player?.role === 'Bowler' ||
+      (player?.role === 'All-Rounder' && Boolean(player?.specialtyTag || (player?.bowlingType && player.bowlingType !== 'None' && wkts >= 15))));
+  return { showBat, showBowl };
+}
+
 function getPlayerStatBoxes(player, stats) {
   const st = stats || {};
   const wkts = Number(st.wickets || 0);
@@ -86,26 +99,25 @@ function getPlayerStatBoxes(player, stats) {
     : (wkts > 0 && mats > 0 && player?.bowlingType && player.bowlingType !== 'None'
       ? Math.round(Math.min(60, Math.max(11.5, ((player.role === 'Bowler' ? 22.2 : 18.0) * mats) / wkts)) * 10) / 10
       : 0);
+  const { showBat, showBowl } = getPlayerStatFlags(player, st);
 
-  if (player?.role === 'Bowler') {
-    return [
-      { label: 'MAT', value: st.matches || '-' },
-      { label: 'WKTS', value: st.wickets || '-' },
-      { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
-      { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', title: 'Bowling Strike Rate (Balls per Wicket)' },
-      { label: 'RUNS', value: st.runs || '-' },
-      { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' }
-    ];
-  }
-
-  if (player?.role === 'All-Rounder' && player?.bowlingType && player.bowlingType !== 'None' && wkts >= 10 && bsr > 0) {
+  if (showBat && showBowl) {
     return [
       { label: 'MAT', value: st.matches || '-' },
       { label: 'RUNS', value: st.runs || '-' },
       { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' },
       { label: 'WKTS', value: st.wickets || '-' },
       { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
-      { label: 'B.SR', value: bsr.toFixed(1), title: 'Bowling Strike Rate (Balls per Wicket)' }
+      { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', title: 'Bowling Strike Rate (Balls per Wicket)' }
+    ];
+  }
+
+  if (showBowl) {
+    return [
+      { label: 'MAT', value: st.matches || '-' },
+      { label: 'WKTS', value: st.wickets || '-' },
+      { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
+      { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', title: 'Bowling Strike Rate (Balls per Wicket)' }
     ];
   }
 
@@ -113,16 +125,16 @@ function getPlayerStatBoxes(player, stats) {
     { label: 'MAT', value: st.matches || '-' },
     { label: 'RUNS', value: st.runs || '-' },
     { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' },
-    { label: 'AVG', value: st.average ? Number(st.average).toFixed(1) : '-' },
-    { label: 'WKTS', value: st.wickets || '-' },
-    { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' }
+    { label: 'AVG', value: st.average ? Number(st.average).toFixed(1) : '-' }
   ];
 }
 
 function renderPlayerStatGrid(player, stats, extraClass = '') {
+  const boxes = getPlayerStatBoxes(player, stats);
+  const colClass = boxes.length === 4 ? 'cols-4' : '';
   return (
-    <div className={`ag-stats-grid ${extraClass}`.trim()}>
-      {getPlayerStatBoxes(player, stats).map((box) => (
+    <div className={`ag-stats-grid ${colClass} ${extraClass}`.trim()}>
+      {boxes.map((box) => (
         <div key={box.label} className="ag-stat-box" title={box.title || undefined}>
           <span>{box.label}</span>
           <strong>{box.value}</strong>
@@ -180,11 +192,11 @@ function groupSquadByOrder(squad = []) {
 
 function PlayerRoleIcons({ player }) {
   if (!player) return null;
-  const isBatCapable = player.role === 'Batsman' || player.role === 'Wicketkeeper' || player.role === 'All-Rounder';
+  const { showBat: isBatCapable, showBowl } = getPlayerStatFlags(player);
   const isLHB = player.battingStyle === 'LHB';
   const batCode = isLHB ? 'LHB' : 'RHB';
-  const isPace = player.bowlingType === 'Pace';
-  const isSpin = player.bowlingType === 'Spin';
+  const isPace = showBowl && player.bowlingType === 'Pace';
+  const isSpin = showBowl && player.bowlingType === 'Spin';
   const isLeftArm = /left-arm|slow left/i.test(player.bowlingStyle || '');
   const armPrefix = isLeftArm ? 'LH' : 'RH';
   const isOffOrOrtho = /offbreak|orthodox/i.test(player.bowlingStyle || '') && !/legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
@@ -242,10 +254,10 @@ function PlayerRoleIcons({ player }) {
 }
 
 function summarizeLR(squad = []) {
-  const lhb = squad.filter((x) => x.battingStyle === 'LHB').length;
-  const rhb = squad.filter((x) => x.battingStyle === 'RHB').length;
-  const lArm = squad.filter((x) => /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
-  const rArm = squad.filter((x) => x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
+  const lhb = squad.filter((x) => getPlayerStatFlags(x).showBat && x.battingStyle === 'LHB').length;
+  const rhb = squad.filter((x) => getPlayerStatFlags(x).showBat && x.battingStyle === 'RHB').length;
+  const lArm = squad.filter((x) => getPlayerStatFlags(x).showBowl && /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
+  const rArm = squad.filter((x) => getPlayerStatFlags(x).showBowl && x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
   return { lhb, rhb, lArm, rArm };
 }
 
@@ -2352,7 +2364,13 @@ function AuctionGameInner() {
                     <div className="ag-player-meta">
                       <h2 className="ag-player-name">{p.name}</h2>
                       <div className="ag-muted ag-player-sub">
-                        {p.country} • {p.battingStyle}{p.bowlingStyle && p.bowlingStyle !== 'None' ? ` • ${p.bowlingStyle}` : ''}
+                        {(() => {
+                          const { showBat, showBowl } = getPlayerStatFlags(p, displayStats);
+                          const parts = [p.country];
+                          if (showBat && p.battingStyle) parts.push(p.battingStyle);
+                          if (showBowl && p.bowlingStyle && p.bowlingStyle !== 'None') parts.push(p.bowlingStyle);
+                          return parts.join(' • ');
+                        })()}
                       </div>
                       {p.scoutSpotlight && (
                         <div className="ag-mob-spotlight">
@@ -3001,8 +3019,9 @@ function AuctionGameInner() {
 
       {inspectedPlayer && (() => {
         const st = liveStatsMap[inspectedPlayer.id]?.stats || inspectedPlayer.stats;
+        const { showBat, showBowl } = getPlayerStatFlags(inspectedPlayer, st);
         const batLabel = inspectedPlayer.battingStyle === 'LHB' ? 'Left-Hand Bat (LHB)' : 'Right-Hand Bat (RHB)';
-        const bowlLabel = inspectedPlayer.bowlingStyle && inspectedPlayer.bowlingStyle !== 'None' ? inspectedPlayer.bowlingStyle : 'Non-Bowler';
+        const bowlLabel = showBowl && inspectedPlayer.bowlingStyle && inspectedPlayer.bowlingStyle !== 'None' ? inspectedPlayer.bowlingStyle : null;
         return (
           <div className="ag-modal-bg" style={{ zIndex: 95 }} onClick={() => setInspectedPlayer(null)}>
             <div className="ag-card ag-mini-card" onClick={(e) => e.stopPropagation()}>
@@ -3032,8 +3051,8 @@ function AuctionGameInner() {
                   </div>
                 </div>
                 <div className="ag-mini-styles">
-                  <span className="ag-mini-style-chip" style={{ color: '#fde68a' }}>{batLabel}</span>
-                  <span className="ag-mini-style-chip" style={{ color: '#7dd3fc' }}>{bowlLabel}</span>
+                  {showBat && <span className="ag-mini-style-chip" style={{ color: '#fde68a' }}>{batLabel}</span>}
+                  {bowlLabel && <span className="ag-mini-style-chip" style={{ color: '#7dd3fc' }}>{bowlLabel}</span>}
                 </div>
                 {renderPlayerStatGrid(inspectedPlayer, st, 'ag-mini-stats')}
               </div>
