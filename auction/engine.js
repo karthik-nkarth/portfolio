@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { ALL_KNOWN_PLAYERS, ALL_PLAYERS, buildGameAuctionPool, computeBowlingStrikeRate, getLotSizeForTeamCount } from './players.js';
 import { getPlayerFunFact } from './facts.js';
 import { evaluateCaptainChemistry } from './captainChemistry.js';
@@ -74,6 +75,31 @@ function generateFourDigitCode() {
 
 function generateToken() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+function generateSecretToken() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function appendRoomAudit(room, event) {
+  if (!room) return;
+  const cleanEvent = {
+    ts: Date.now(),
+    type: event.type || 'EVENT',
+    phase: room.phase || '',
+    round: room.round || 1,
+    lot: (room.lotIndex ?? -1) + 1,
+    teamId: event.teamId || '',
+    teamName: event.teamName || '',
+    meta: event.meta || null
+  };
+  room.auditLog = [cleanEvent, ...(Array.isArray(room.auditLog) ? room.auditLog : [])].slice(0, 30);
+}
+
+function verifyTeamSecret(team, secretToken) {
+  if (!team) return false;
+  if (!team.secret) return true; // Backward compat for rooms created before v1.41
+  return Boolean(secretToken && secretToken === team.secret);
 }
 
 function getMinIncrementForBidCount(bidCount) {
@@ -1700,6 +1726,7 @@ export function createAuctionService(getDb, options = {}) {
     const db = getDb();
     const password = generateFourDigitCode();
     const teamId = generateToken();
+    const hostSecret = generateSecretToken();
     const makeRoomObj = (roomId) => ({
       version: 1,
       roomId,
@@ -1730,7 +1757,7 @@ export function createAuctionService(getDb, options = {}) {
       lastActivityAt: Date.now(),
       expiresAt: Date.now() + IDLE_EXPIRE_ACTIVE_MS,
       teams: [{
-        id: teamId, name: cleanName, isHost: true, quit: false,
+        id: teamId, secret: hostSecret, name: cleanName, isHost: true, quit: false,
         theme: { color: TEAM_THEMES[0].color, label: TEAM_THEMES[0].label, badge: makeTeamBadge(cleanName) },
         purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
         roles: { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false }
@@ -1782,15 +1809,16 @@ export function createAuctionService(getDb, options = {}) {
     if (!room) return { error: 'Could not allocate room ID. Please try again.', status: 503 };
     cacheRoom(room);
     sweepExpiredRooms(db).catch(() => {});
-    return { room, teamId };
+    return { room, teamId, secretToken: hostSecret };
   }
 
-  async function joinRoom({ roomId, password, teamName, reconnectToken, spectate }) {
+  async function joinRoom({ roomId, password, teamName, reconnectToken, secretToken, spectate }) {
     const cleanRoomId = String(roomId || '').trim();
     const cleanPass = String(password || '').trim();
     const cleanName = String(teamName || '').trim().slice(0, 22);
 
     let assignedTeamId = null;
+    let assignedSecret = null;
     const out = await runRoomTx(cleanRoomId, (room) => {
       if (room.password !== cleanPass) return { error: 'Incorrect 4-digit Room Password.' };
       if (spectate) {
@@ -1798,21 +1826,31 @@ export function createAuctionService(getDb, options = {}) {
         return { noBump: true };
       }
       let existing = reconnectToken ? room.teams.find((t) => t.id === reconnectToken) : null;
-      if (existing && existing.quit) {
-        if (!['LOBBY', 'PRE_START', 'AUCTION', 'LOT_RESULT'].includes(room.phase)) {
-          return { error: 'Cannot rejoin after role selection or final results.' };
-        }
-        existing.quit = false;
-        existing.disqualified = false;
-        assignedTeamId = existing.id;
-        return { checkpoint: true };
-      }
-      if (!existing && cleanName && room.phase === 'LOBBY') {
-        existing = room.teams.find((t) => t.name.toLowerCase() === cleanName.toLowerCase() && !t.quit);
-      }
       if (existing) {
+        if (!verifyTeamSecret(existing, secretToken)) {
+          return { error: 'This team seat is protected by another active session.' };
+        }
+        if (existing.quit) {
+          if (!['LOBBY', 'PRE_START', 'AUCTION', 'LOT_RESULT'].includes(room.phase)) {
+            return { error: 'Cannot rejoin after role selection or final results.' };
+          }
+          existing.quit = false;
+          existing.disqualified = false;
+          if (!existing.secret) existing.secret = generateSecretToken();
+          assignedTeamId = existing.id;
+          assignedSecret = existing.secret;
+          return { checkpoint: true };
+        }
+        if (!existing.secret) existing.secret = generateSecretToken();
         assignedTeamId = existing.id;
+        assignedSecret = existing.secret;
         return { noBump: true };
+      }
+      if (cleanName && room.phase === 'LOBBY') {
+        const lobbyMatch = room.teams.find((t) => t.name.toLowerCase() === cleanName.toLowerCase() && !t.quit);
+        if (lobbyMatch) {
+          return { error: 'A team with that name is already in the room.' };
+        }
       }
       if (!cleanName) return { error: 'Please enter your team or manager name.' };
       if (room.phase !== 'LOBBY') {
@@ -1830,8 +1868,9 @@ export function createAuctionService(getDb, options = {}) {
 
       const themeBase = TEAM_THEMES[room.teams.length % TEAM_THEMES.length];
       assignedTeamId = generateToken();
+      assignedSecret = generateSecretToken();
       room.teams.push({
-        id: assignedTeamId, name: cleanName, isHost: false, quit: false,
+        id: assignedTeamId, secret: assignedSecret, name: cleanName, isHost: false, quit: false,
         theme: { color: themeBase.color, label: themeBase.label, badge: makeTeamBadge(cleanName) },
         purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
         roles: { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false }
@@ -1840,28 +1879,39 @@ export function createAuctionService(getDb, options = {}) {
     });
 
     if (out.error) return out;
-    return { room: out.room, teamId: assignedTeamId };
+    return { room: out.room, teamId: assignedTeamId, secretToken: assignedSecret };
   }
 
-  async function leaveRoom({ roomId, teamId }) {
+  async function leaveRoom({ roomId, teamId, secretToken, meta = null }) {
     if (!teamId || teamId === 'SPECTATOR') return { ok: true };
     return runRoomTx(roomId, (room) => {
       const idx = room.teams.findIndex((t) => t.id === teamId);
       if (idx === -1) return { noBump: true };
+      const team = room.teams[idx];
+      if (!verifyTeamSecret(team, secretToken)) {
+        console.warn(`[AUCTION LEAVE BLOCKED] room=${roomId} team=${team.name} (${team.id})`);
+        appendRoomAudit(room, { type: 'LEAVE_BLOCKED', teamId: team.id, teamName: team.name, meta });
+        return { error: 'Unauthorized action for this team seat.', status: 403 };
+      }
+
+      if (room.phase === 'ANALYZED') {
+        return { noBump: true };
+      }
 
       if (room.phase === 'LOBBY') {
-        const wasHost = room.teams[idx].isHost;
+        const wasHost = team.isHost;
         room.teams.splice(idx, 1);
         if (room.teams.length === 0) return { deleteRoom: true };
         if (wasHost) {
           room.teams[0].isHost = true;
           room.hostTeamId = room.teams[0].id;
         }
+        appendRoomAudit(room, { type: 'LEAVE_LOBBY', teamId: team.id, teamName: team.name, meta });
         return { checkpoint: true };
       }
 
-      const team = room.teams[idx];
       console.warn(`[AUCTION LEAVE] room=${roomId} phase=${room.phase} team=${team.name} (${team.id})`);
+      appendRoomAudit(room, { type: 'LEAVE_ACTIVE', teamId: team.id, teamName: team.name, meta });
       team.quit = true;
       team.disqualified = true;
       team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true };
@@ -1905,18 +1955,26 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function rejoinRoom({ roomId, teamId }) {
+  async function rejoinRoom({ roomId, teamId, secretToken, meta = null }) {
     if (!teamId || teamId === 'SPECTATOR') return { error: 'Invalid team session.' };
-    return runRoomTx(roomId, (room) => {
+    let nextSecret = null;
+    const out = await runRoomTx(roomId, (room) => {
       if (!['LOBBY', 'PRE_START', 'AUCTION', 'LOT_RESULT'].includes(room.phase)) {
         return { error: 'Cannot rejoin once role selection or final analysis has started.' };
       }
       const team = room.teams.find((t) => t.id === teamId);
       if (!team) return { error: 'Team not found in this room.' };
-      if (!team.quit) return { noBump: true };
+      if (!verifyTeamSecret(team, secretToken)) {
+        appendRoomAudit(room, { type: 'REJOIN_BLOCKED', teamId: team.id, teamName: team.name, meta });
+        return { error: 'Unauthorized rejoin attempt.', status: 403 };
+      }
 
+      // Rotate seat secret on explicit rejoin so any stale tab/troll token loses access immediately
+      team.secret = generateSecretToken();
+      nextSecret = team.secret;
       team.quit = false;
       team.disqualified = false;
+      appendRoomAudit(room, { type: 'REJOIN', teamId: team.id, teamName: team.name, meta });
       if (!room.teams.some((t) => !t.quit && t.isHost)) {
         team.isHost = true;
         room.hostTeamId = team.id;
@@ -1928,12 +1986,14 @@ export function createAuctionService(getDb, options = {}) {
       }
       return { checkpoint: true };
     });
+    if (out.error) return out;
+    return { room: out.room, secretToken: nextSecret };
   }
 
-  async function startGame({ roomId, teamId }) {
+  async function startGame({ roomId, teamId, secretToken }) {
     return runRoomTx(roomId, (room) => {
       const sender = room.teams.find((t) => t.id === teamId);
-      if (!sender?.isHost) return { error: 'Only the room host can start the auction.' };
+      if (!sender?.isHost || !verifyTeamSecret(sender, secretToken)) return { error: 'Only the room host can start the auction.' };
       if (room.phase !== 'LOBBY') return { error: 'Game has already started.' };
       if (room.teams.length < MIN_PLAYERS) return { error: `At least ${MIN_PLAYERS} teams are required to start.` };
 
@@ -1974,11 +2034,12 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function markReady({ roomId, teamId, forceCountdown = false }) {
+  async function markReady({ roomId, teamId, secretToken, forceCountdown = false }) {
     return runRoomTx(roomId, (room) => {
       if (room.phase !== 'PRE_START') return { noBump: true };
       const active = room.teams.filter((t) => !t.quit);
       const sender = room.teams.find((t) => t.id === teamId);
+      if (sender && !verifyTeamSecret(sender, secretToken)) return { error: 'Unauthorized action.', status: 403 };
       const ready = new Set(room.readyTeamIds || []);
       let changed = false;
 
@@ -2000,7 +2061,7 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function placeBid({ roomId, teamId, amount, stepIncrement, expectedBid, expectedBidCount, actionId, playerId }) {
+  async function placeBid({ roomId, teamId, secretToken, amount, stepIncrement, expectedBid, expectedBidCount, actionId, playerId }) {
     return runRoomTx(roomId, (room) => {
       if (room.paused) return { error: 'Auction is currently paused by the host.', latestRoom: structuredClone(room) };
       if (actionId && (room.recentActionIds || []).includes(actionId)) {
@@ -2013,6 +2074,7 @@ export function createAuctionService(getDb, options = {}) {
       if (room.phase !== 'AUCTION' || !cp) return { error: 'Bidding is not active right now.', latestRoom: structuredClone(room) };
       const team = room.teams.find((t) => t.id === teamId);
       if (!team || team.quit) return { error: 'You are not active in this room.' };
+      if (!verifyTeamSecret(team, secretToken)) return { error: 'Unauthorized bid for this team seat.', status: 403 };
       if ((room.skippedTeamIds || []).includes(team.id)) return { error: 'You already skipped this player.' };
       if ((team.squad?.length || 0) >= MAX_SQUAD_SIZE) return { error: 'Your 12-player squad is already full.' };
       if (cp.isOverseas && team.overseasCount >= MAX_OVERSEAS) {
@@ -2093,7 +2155,7 @@ export function createAuctionService(getDb, options = {}) {
     }, { rejectOnContention: true });
   }
 
-  async function skipLot({ roomId, teamId, actionId, playerId }) {
+  async function skipLot({ roomId, teamId, secretToken, actionId, playerId }) {
     return runRoomTx(roomId, (room) => {
       if (room.paused) return { error: 'Auction is currently paused by the host.', latestRoom: structuredClone(room) };
       if (actionId && (room.recentActionIds || []).includes(actionId)) {
@@ -2105,6 +2167,7 @@ export function createAuctionService(getDb, options = {}) {
       if (room.phase !== 'AUCTION' || !room.currentPlayerId) return { error: 'No active player to skip.' };
       const team = room.teams.find((t) => t.id === teamId);
       if (!team || team.quit) return { error: 'Team not found.' };
+      if (!verifyTeamSecret(team, secretToken)) return { error: 'Unauthorized skip for this team seat.', status: 403 };
       if (room.highestBidderId === team.id) return { error: 'You cannot skip while you hold the highest bid!' };
 
       if (actionId) {
@@ -2132,12 +2195,13 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function submitRoles({ roomId, teamId, captainId, wicketkeeperId, impactPlayerId }) {
+  async function submitRoles({ roomId, teamId, secretToken, captainId, wicketkeeperId, impactPlayerId }) {
     return runRoomTx(roomId, (room) => {
       if (room.paused) return { error: 'Game is currently paused by the host.' };
       if (room.phase !== 'ROLE_SELECTION') return { error: 'Role selection is not open.' };
       const team = room.teams.find((t) => t.id === teamId);
       if (!team) return { error: 'Team not found.' };
+      if (!verifyTeamSecret(team, secretToken)) return { error: 'Unauthorized role submission.', status: 403 };
       if (team.roles?.confirmed && team.roles?.autoAssigned) {
         return { error: 'Time expired — random roles were already locked in for your team.' };
       }
@@ -2160,10 +2224,10 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function togglePause({ roomId, teamId, pause }) {
+  async function togglePause({ roomId, teamId, secretToken, pause }) {
     return runRoomTx(roomId, (room) => {
       const sender = room.teams.find((t) => t.id === teamId);
-      if (!sender?.isHost) return { error: 'Only the room creator / host can pause or resume the game.' };
+      if (!sender?.isHost || !verifyTeamSecret(sender, secretToken)) return { error: 'Only the room creator / host can pause or resume the game.' };
       if (!['AUCTION', 'LOT_RESULT', 'ROLE_SELECTION'].includes(room.phase)) {
         return { error: 'Pause is available during active auction or role selection.' };
       }
@@ -2201,11 +2265,12 @@ export function createAuctionService(getDb, options = {}) {
     });
   }
 
-  async function analyzeTeams({ roomId, teamId }) {
+  async function analyzeTeams({ roomId, teamId, secretToken }) {
     return runRoomTx(roomId, (room) => {
       if (room.paused) return { error: 'Game is currently paused by the host.' };
       if (room.phase !== 'ROLE_SELECTION') return { error: 'Auction must finish before analyzing teams.' };
-      if (!room.teams.some((t) => t.id === teamId)) return { error: 'Unauthorized.' };
+      const sender = room.teams.find((t) => t.id === teamId);
+      if (!sender || !verifyTeamSecret(sender, secretToken)) return { error: 'Unauthorized.' };
 
       const unconfirmed = room.teams.filter((t) => !t.quit && !t.disqualified && (t.squad?.length || 0) >= MAX_SQUAD_SIZE && !t.roles.confirmed);
       if (unconfirmed.length > 0) {

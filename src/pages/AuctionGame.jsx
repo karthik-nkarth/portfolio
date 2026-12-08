@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.40';
+const APP_VERSION = 'v1.41';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -688,6 +688,9 @@ function AuctionGameInner() {
   const minRttRef = useRef(99999);
   const rttMsRef = useRef(0);
   const guardActiveRef = useRef(false);
+  const teamSecretRef = useRef(
+    (typeof window !== 'undefined' && (localStorage.getItem('ipl_team_secret') || sessionStorage.getItem('ipl_team_secret'))) || ''
+  );
   const deadlinesRef = useRef({
     startingDeadline: null,
     bidDeadline: null,
@@ -954,10 +957,14 @@ function AuctionGameInner() {
 
   async function apiPost(path, body) {
     const t0 = Date.now();
+    const payload = { ...(body || {}) };
+    if (payload.secretToken === undefined && teamSecretRef.current) {
+      payload.secretToken = teamSecretRef.current;
+    }
     const res = await fetch(`/api/auction${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     const t1 = Date.now();
@@ -979,9 +986,12 @@ function AuctionGameInner() {
     try {
       localStorage.removeItem('ipl_room_id');
       localStorage.removeItem('ipl_team_id');
+      localStorage.removeItem('ipl_team_secret');
       localStorage.removeItem('ipl_room_snapshot');
       sessionStorage.removeItem('ipl_room_id');
       sessionStorage.removeItem('ipl_team_id');
+      sessionStorage.removeItem('ipl_team_secret');
+      teamSecretRef.current = '';
     } catch {}
   }
 
@@ -1051,7 +1061,7 @@ function AuctionGameInner() {
     malletLockRef.current = { key: null, minUntil: 0 };
   }
 
-  function commitStateNow(next, nextTeamId = null) {
+  function commitStateNow(next, nextTeamId = null, nextSecret = null) {
     if (!next) return;
     const prevState = stateRef.current;
     const prevPlayerId = prevState?.currentPlayer?.id || null;
@@ -1137,13 +1147,19 @@ function AuctionGameInner() {
       setTeamId(nextTeamId);
       localStorage.setItem('ipl_team_id', nextTeamId);
     }
+    if (nextSecret) {
+      teamSecretRef.current = nextSecret;
+      try {
+        localStorage.setItem('ipl_team_secret', nextSecret);
+      } catch {}
+    }
     if (next.roomId) {
       setRoomId(next.roomId);
       localStorage.setItem('ipl_room_id', next.roomId);
     }
   }
 
-  function applyNewState(rawNext, nextTeamId = null, force = false) {
+  function applyNewState(rawNext, nextTeamId = null, force = false, nextSecret = null) {
     if (!rawNext) return;
     const prevState = pendingPostHammerRef.current.state || stateRef.current;
     if (rawNext.delta && !prevState) {
@@ -1223,7 +1239,7 @@ function AuctionGameInner() {
       if (next.phase !== 'LOT_RESULT') clearPendingHammerHold();
     }
 
-    commitStateNow(next, nextTeamId);
+    commitStateNow(next, nextTeamId, nextSecret);
   }
 
   useEffect(() => {
@@ -1753,7 +1769,7 @@ function AuctionGameInner() {
     const res = await apiPost('/create', { hostName });
     if (!res.ok) return setLandingErr(res.error);
     resetClientSyncRefs();
-    applyNewState(res.state, res.teamId, true);
+    applyNewState(res.state, res.teamId, true, res.secretToken || null);
   }
 
   async function handleJoin(e) {
@@ -1771,7 +1787,7 @@ function AuctionGameInner() {
     });
     if (!res.ok) return setLandingErr(res.error);
     resetClientSyncRefs();
-    applyNewState(res.state, res.teamId, true);
+    applyNewState(res.state, res.teamId, true, res.secretToken || null);
   }
 
   async function placeInstantBid(amount, stepIncrement = 0) {
@@ -1861,7 +1877,7 @@ function AuctionGameInner() {
 
   async function handleConfirmQuit() {
     setShowQuitModal(false);
-    if (roomId && teamId) {
+    if (roomId && teamId && state?.phase !== 'ANALYZED') {
       try {
         await apiPost('/leave', { roomId, teamId });
       } catch {}
@@ -1878,7 +1894,7 @@ function AuctionGameInner() {
     if (!roomId || !teamId) return;
     const res = await apiPost('/rejoin', { roomId, teamId });
     if (res.ok && res.state) {
-      applyNewState(res.state, null, true);
+      applyNewState(res.state, null, true, res.secretToken || null);
       setBidErr('');
     } else if (res.error) {
       setBidErr(res.error);
@@ -2301,6 +2317,29 @@ function AuctionGameInner() {
 
       {(state.phase === 'AUCTION' || state.phase === 'LOT_RESULT') && p && (
         <section className={`ag-arena-shell ${isBigLotSale ? 'is-rgb-party' : ''}`}>
+          {me?.quit && (
+            <div
+              className="ag-card"
+              style={{
+                padding: '10px 16px',
+                marginBottom: 10,
+                borderColor: 'rgba(248, 113, 113, 0.55)',
+                background: 'rgba(127, 29, 29, 0.38)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap'
+              }}
+            >
+              <span style={{ color: '#fecaca', fontWeight: 700, fontSize: '0.88rem' }}>
+                ⚠ Your team ({me.name}) was marked Quit in this room.
+              </span>
+              <button type="button" className="ag-btn ag-btn-cyan ag-btn-sm" onClick={handleRejoinSeat}>
+                ↩ Rejoin Seat
+              </button>
+            </div>
+          )}
           {isDesktopArena && isBigLotSale && (
             <div className="ag-rgb-lights" aria-hidden="true">
               <span className="ag-rgb-beam b1" />
@@ -3033,7 +3072,11 @@ function AuctionGameInner() {
         <div className="ag-modal-bg" onClick={() => setShowQuitModal(false)}>
           <div className="ag-card" style={{ maxWidth: 380, width: '100%', padding: 22, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 8px' }}>Are you sure you want to quit?</h3>
-            <p className="ag-muted" style={{ marginBottom: 18 }}>If you exit now, you will leave the active auction room and return to the Create / Join screen.</p>
+            <p className="ag-muted" style={{ marginBottom: 18 }}>
+              {state?.phase === 'ANALYZED'
+                ? `Exit Room ${state.roomId} results and return to the Create / Join screen.`
+                : `Leaving Room ${state?.roomId || ''} will mark ${me?.name || 'your team'} as Quit (including across other tabs on this browser).`}
+            </p>
             <div style={{ display: 'flex', gap: 10 }}>
               <button type="button" className="ag-btn ag-btn-cyan-outline" style={{ flex: 1 }} onClick={() => setShowQuitModal(false)}>
                 No, Stay

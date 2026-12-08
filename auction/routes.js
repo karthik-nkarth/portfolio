@@ -152,7 +152,7 @@ export function createAuctionRouter(getDb) {
     try {
       const result = await service.createRoom({ hostName: req.body?.hostName });
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
-      res.json({ ok: true, teamId: result.teamId, state: serializeRoom(result.room, result.teamId) });
+      res.json({ ok: true, teamId: result.teamId, secretToken: result.secretToken, state: serializeRoom(result.room, result.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to create room.' });
     }
@@ -162,15 +162,21 @@ export function createAuctionRouter(getDb) {
     try {
       const result = await service.joinRoom(req.body || {});
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
-      res.json({ ok: true, teamId: result.teamId, state: serializeRoom(result.room, result.teamId) });
+      res.json({ ok: true, teamId: result.teamId, secretToken: result.secretToken, state: serializeRoom(result.room, result.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to join room.' });
     }
   });
 
+  const clientMeta = (req) => ({
+    ip: String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim().slice(0, 45),
+    ua: String(req.headers['user-agent'] || '').slice(0, 80)
+  });
+
   router.post('/leave', async (req, res) => {
     try {
-      await service.leaveRoom(req.body || {});
+      const result = await service.leaveRoom({ ...(req.body || {}), meta: clientMeta(req) });
+      if (result?.error) return res.status(result.status || 403).json({ ok: false, error: result.error });
       res.json({ ok: true });
     } catch {
       res.status(500).json({ ok: false });
@@ -179,9 +185,9 @@ export function createAuctionRouter(getDb) {
 
   router.post('/rejoin', async (req, res) => {
     try {
-      const result = await service.rejoinRoom(req.body || {});
+      const result = await service.rejoinRoom({ ...(req.body || {}), meta: clientMeta(req) });
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error });
-      res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
+      res.json({ ok: true, secretToken: result.secretToken, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to rejoin seat.' });
     }
