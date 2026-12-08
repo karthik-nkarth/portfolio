@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.39';
+const APP_VERSION = 'v1.40';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -648,6 +648,7 @@ function AuctionGameInner() {
   const [inspectedPlayer, setInspectedPlayer] = useState(null);
   const [pingMs, setPingMs] = useState(null);
   const [showQuitModal, setShowQuitModal] = useState(false);
+  const [quitArmed, setQuitArmed] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [copied, setCopied] = useState(false);
   const [verdictCopied, setVerdictCopied] = useState(false);
@@ -1250,6 +1251,16 @@ function AuctionGameInner() {
     };
   }, [Boolean(state)]);
 
+  useEffect(() => {
+    if (!showQuitModal) {
+      setQuitArmed(false);
+      return;
+    }
+    setQuitArmed(false);
+    const t = setTimeout(() => setQuitArmed(true), 700);
+    return () => clearTimeout(t);
+  }, [showQuitModal]);
+
   // Auto-quit finished results view strictly 30 minutes after results are shown & notify backend cleanup
   useEffect(() => {
     if (state?.phase !== 'ANALYZED' || !state?.expiresAt) return;
@@ -1747,7 +1758,17 @@ function AuctionGameInner() {
 
   async function handleJoin(e) {
     e.preventDefault();
-    const res = await apiPost('/join', { roomId: joinRoomId, password: joinPin, teamName: joinName, spectate: spectateMode });
+    let savedToken = '';
+    try {
+      savedToken = localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || '';
+    } catch {}
+    const res = await apiPost('/join', {
+      roomId: joinRoomId,
+      password: joinPin,
+      teamName: joinName,
+      reconnectToken: savedToken,
+      spectate: spectateMode
+    });
     if (!res.ok) return setLandingErr(res.error);
     resetClientSyncRefs();
     applyNewState(res.state, res.teamId, true);
@@ -1851,6 +1872,18 @@ function AuctionGameInner() {
     setState(null);
     setRoomId(null);
     setTeamId(null);
+  }
+
+  async function handleRejoinSeat() {
+    if (!roomId || !teamId) return;
+    const res = await apiPost('/rejoin', { roomId, teamId });
+    if (res.ok && res.state) {
+      applyNewState(res.state, null, true);
+      setBidErr('');
+    } else if (res.error) {
+      setBidErr(res.error);
+      setTimeout(() => setBidErr(''), 3500);
+    }
   }
 
   async function handleLockRoles() {
@@ -2478,7 +2511,17 @@ function AuctionGameInner() {
                     </div>
 
                     {bidErr && <div className="ag-error">{bidErr}</div>}
-                    {!bidErr && state.phase === 'AUCTION' && !isLeader && !isSkipped && me && !me.eligibleForCurrent && (
+                    {me?.quit && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0 2px' }}>
+                        <span className="ag-muted-xs" style={{ color: '#fca5a5', fontWeight: 700 }}>
+                          ⚠ You were marked Quit from this room.
+                        </span>
+                        <button type="button" className="ag-btn ag-btn-cyan ag-btn-sm" onClick={handleRejoinSeat}>
+                          ↩ Rejoin Seat
+                        </button>
+                      </div>
+                    )}
+                    {!bidErr && !me?.quit && state.phase === 'AUCTION' && !isLeader && !isSkipped && me && !me.eligibleForCurrent && (
                       <div className="ag-muted-xs" style={{ textAlign: 'center', color: '#fca5a5', paddingTop: 2 }}>
                         {(me.squadCount || 0) >= (state.rules?.maxSquadSize || 12)
                           ? '✅ Your 12-player squad is complete.'
@@ -2995,8 +3038,14 @@ function AuctionGameInner() {
               <button type="button" className="ag-btn ag-btn-cyan-outline" style={{ flex: 1 }} onClick={() => setShowQuitModal(false)}>
                 No, Stay
               </button>
-              <button type="button" className="ag-btn ag-btn-danger-outline" style={{ flex: 1 }} onClick={handleConfirmQuit}>
-                Yes, Quit
+              <button
+                type="button"
+                className="ag-btn ag-btn-danger-outline"
+                style={{ flex: 1 }}
+                disabled={!quitArmed}
+                onClick={handleConfirmQuit}
+              >
+                {quitArmed ? 'Yes, Quit' : 'Wait...'}
               </button>
             </div>
           </div>

@@ -177,6 +177,16 @@ export function createAuctionRouter(getDb) {
     }
   });
 
+  router.post('/rejoin', async (req, res) => {
+    try {
+      const result = await service.rejoinRoom(req.body || {});
+      if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error });
+      res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to rejoin seat.' });
+    }
+  });
+
   router.get('/state', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

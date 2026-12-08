@@ -1797,8 +1797,17 @@ export function createAuctionService(getDb, options = {}) {
         assignedTeamId = 'SPECTATOR';
         return { noBump: true };
       }
-      let existing = reconnectToken ? room.teams.find((t) => t.id === reconnectToken && !t.quit) : null;
-      if (!existing && cleanName) {
+      let existing = reconnectToken ? room.teams.find((t) => t.id === reconnectToken) : null;
+      if (existing && existing.quit) {
+        if (!['LOBBY', 'PRE_START', 'AUCTION', 'LOT_RESULT'].includes(room.phase)) {
+          return { error: 'Cannot rejoin after role selection or final results.' };
+        }
+        existing.quit = false;
+        existing.disqualified = false;
+        assignedTeamId = existing.id;
+        return { checkpoint: true };
+      }
+      if (!existing && cleanName && room.phase === 'LOBBY') {
         existing = room.teams.find((t) => t.name.toLowerCase() === cleanName.toLowerCase() && !t.quit);
       }
       if (existing) {
@@ -1806,7 +1815,14 @@ export function createAuctionService(getDb, options = {}) {
         return { noBump: true };
       }
       if (!cleanName) return { error: 'Please enter your team or manager name.' };
-      if (room.phase !== 'LOBBY') return { error: 'Auction has already started in this room.' };
+      if (room.phase !== 'LOBBY') {
+        const activeNameMatch = room.teams.some((t) => t.name.toLowerCase() === cleanName.toLowerCase());
+        return {
+          error: activeNameMatch
+            ? 'This team seat is protected during an active auction. Resume from your original device or enter as Spectator.'
+            : 'Auction has already started in this room.'
+        };
+      }
       if (room.teams.length >= MAX_PLAYERS) return { error: `Room is full (maximum ${MAX_PLAYERS} teams allowed).` };
       if (room.teams.some((t) => t.name.toLowerCase() === cleanName.toLowerCase() && !t.quit)) {
         return { error: 'A team with that name is already in the room.' };
@@ -1845,6 +1861,7 @@ export function createAuctionService(getDb, options = {}) {
       }
 
       const team = room.teams[idx];
+      console.warn(`[AUCTION LEAVE] room=${roomId} phase=${room.phase} team=${team.name} (${team.id})`);
       team.quit = true;
       team.disqualified = true;
       team.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true };
@@ -1883,6 +1900,31 @@ export function createAuctionService(getDb, options = {}) {
           );
           if (!anyOther) resolveCurrentLot(room, 'All remaining opponents passed');
         }
+      }
+      return { checkpoint: true };
+    });
+  }
+
+  async function rejoinRoom({ roomId, teamId }) {
+    if (!teamId || teamId === 'SPECTATOR') return { error: 'Invalid team session.' };
+    return runRoomTx(roomId, (room) => {
+      if (!['LOBBY', 'PRE_START', 'AUCTION', 'LOT_RESULT'].includes(room.phase)) {
+        return { error: 'Cannot rejoin once role selection or final analysis has started.' };
+      }
+      const team = room.teams.find((t) => t.id === teamId);
+      if (!team) return { error: 'Team not found in this room.' };
+      if (!team.quit) return { noBump: true };
+
+      team.quit = false;
+      team.disqualified = false;
+      if (!room.teams.some((t) => !t.quit && t.isHost)) {
+        team.isHost = true;
+        room.hostTeamId = team.id;
+      }
+      const cp = getPlayerById(room.currentPlayerId);
+      const keepSkipped = (team.squad?.length || 0) >= MAX_SQUAD_SIZE || Boolean(cp?.isOverseas && team.overseasCount >= MAX_OVERSEAS);
+      if (!keepSkipped && Array.isArray(room.skippedTeamIds)) {
+        room.skippedTeamIds = room.skippedTeamIds.filter((id) => id !== team.id);
       }
       return { checkpoint: true };
     });
@@ -2304,5 +2346,5 @@ export function createAuctionService(getDb, options = {}) {
     return { room };
   }
 
-  return { createRoom, joinRoom, leaveRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, subscribeRoom, getUnsoldAnalytics };
+  return { createRoom, joinRoom, leaveRoom, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, subscribeRoom, getUnsoldAnalytics };
 }
