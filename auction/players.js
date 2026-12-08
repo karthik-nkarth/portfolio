@@ -527,6 +527,7 @@ function buildGameAuctionPool(sampleSize = 100) {
 
 export {
   ALL_PLAYERS,
+  EXPANDED_POOL as ALL_KNOWN_PLAYERS,
   buildGameAuctionPool,
   getLotSizeForTeamCount,
   computeBasePrice,

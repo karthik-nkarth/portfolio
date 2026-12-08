@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.36';
+const APP_VERSION = 'v1.37';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -2522,6 +2522,22 @@ function AuctionGameInner() {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {(state.phase === 'AUCTION' || state.phase === 'LOT_RESULT') && !p && (
+        <section className="ag-center-panel">
+          <div className="ag-card" style={{ padding: 28, textAlign: 'center' }}>
+            <h3 style={{ margin: '0 0 8px' }}>Syncing Next Player Card...</h3>
+            <p className="ag-muted" style={{ margin: '0 0 16px' }}>
+              {isPaused
+                ? 'Auction is paused on this lot. Resume the room or refresh state to load the next card.'
+                : 'Recovering lot data from the auction server...'}
+            </p>
+            <button type="button" className="ag-btn ag-btn-cyan" onClick={() => fetchStateNow(true)}>
+              ↻ Refresh Lot
+            </button>
+          </div>
         </section>
       )}
 

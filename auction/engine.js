@@ -1,4 +1,4 @@
-import { ALL_PLAYERS, buildGameAuctionPool, computeBowlingStrikeRate, getLotSizeForTeamCount } from './players.js';
+import { ALL_KNOWN_PLAYERS, ALL_PLAYERS, buildGameAuctionPool, computeBowlingStrikeRate, getLotSizeForTeamCount } from './players.js';
 import { getPlayerFunFact } from './facts.js';
 import { evaluateCaptainChemistry } from './captainChemistry.js';
 import { simulateIplSeason } from './tournamentSim.js';
@@ -28,7 +28,7 @@ const CARDS_COLLECTION = 'auction_cards';
 const ANALYTICS_COLLECTION = 'auction_analytics';
 const ANALYTICS_DOC_ID = 'unsold_players';
 
-const PLAYER_MAP = new Map(ALL_PLAYERS.map((p) => [p.id, p]));
+const PLAYER_MAP = new Map(ALL_KNOWN_PLAYERS.map((p) => [p.id, p]));
 const memoryUnsoldAnalytics = { games: 0, counts: {} };
 
 const TEAM_THEMES = [
@@ -212,21 +212,25 @@ function advanceToNextLot(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_MS) 
     return;
   }
 
-  room.lotIndex += 1;
-  if (room.lotIndex >= (room.poolIds?.length || 0)) {
-    if (room.round === 1 && (room.unsoldIds?.length || 0) > 0) {
-      room.round = 2;
-      room.poolIds = [...room.unsoldIds];
-      room.unsoldIds = [];
-      room.lotIndex = 0;
-    } else {
+  let cpId = null;
+  let cp = null;
+  while (true) {
+    room.lotIndex += 1;
+    if (room.lotIndex >= (room.poolIds?.length || 0)) {
+      if (room.round === 1 && (room.unsoldIds?.length || 0) > 0) {
+        room.round = 2;
+        room.poolIds = [...room.unsoldIds];
+        room.unsoldIds = [];
+        room.lotIndex = -1;
+        continue;
+      }
       enterRoleSelection(room, roleSelectionTimerMs);
       return;
     }
+    cpId = room.poolIds[room.lotIndex];
+    cp = getPlayerById(cpId);
+    if (cp) break;
   }
-
-  const cpId = room.poolIds[room.lotIndex];
-  const cp = getPlayerById(cpId);
   if (cpId) {
     if (!Array.isArray(room.presentedIds)) room.presentedIds = [];
     if (!room.presentedIds.includes(cpId)) room.presentedIds.push(cpId);
@@ -274,12 +278,17 @@ function advanceTimeIfNeeded(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_M
     changed = true;
   }
   if (room.phase === 'AUCTION') {
-    const bidSec = Math.round(getBidTimerMs(room) / 1000);
-    const idleSec = Math.round(getIdleTimerMs(room) / 1000);
-    if (room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, `${bidSec}-second countdown completed`)) changed = true;
-    } else if (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS) {
-      if (resolveCurrentLot(room, `${idleSec}-second display limit expired (no bids)`)) changed = true;
+    if (!getPlayerById(room.currentPlayerId)) {
+      advanceToNextLot(room, roleSelectionTimerMs);
+      changed = true;
+    } else {
+      const bidSec = Math.round(getBidTimerMs(room) / 1000);
+      const idleSec = Math.round(getIdleTimerMs(room) / 1000);
+      if (room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) {
+        if (resolveCurrentLot(room, `${bidSec}-second countdown completed`)) changed = true;
+      } else if (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS) {
+        if (resolveCurrentLot(room, `${idleSec}-second display limit expired (no bids)`)) changed = true;
+      }
     }
   }
   if (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) {
