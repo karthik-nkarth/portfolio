@@ -994,8 +994,6 @@
 .ag-stat-box { background: rgba(7, 11, 20, 0.68); border: 1px solid var(--border); border-radius: 10px; padding: clamp(5px, 0.9dvh, 9px) 4px; text-align: center; }
 .ag-stat-box span { display: block; font-size: 0.62rem; color: #94a3b8; }
 .ag-stat-box strong { font-family: ui-monospace, monospace; font-size: clamp(0.84rem, 1vw, 0.98rem); }
-.ag-stat-box.is-highlight { border-color: rgba(56, 189, 248, 0.35); background: rgba(14, 165, 233, 0.1); }
-.ag-stat-box.is-highlight span { color: #7dd3fc; font-weight: 700; }
 
 .ag-bidding-box {
   background: rgba(7, 11, 20, 0.8); border: 1px solid var(--border-strong);

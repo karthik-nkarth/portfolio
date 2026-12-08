@@ -86,17 +86,26 @@ function getPlayerStatBoxes(player, stats) {
     : (wkts > 0 && mats > 0 && player?.bowlingType && player.bowlingType !== 'None'
       ? Math.round(Math.min(60, Math.max(11.5, ((player.role === 'Bowler' ? 22.2 : 18.0) * mats) / wkts)) * 10) / 10
       : 0);
-  const isBowlingCard = player?.role === 'Bowler';
-  const isBowlingHeavyAR = player?.role === 'All-Rounder' && bsr > 0 && wkts >= 40 && wkts * 18 > Number(st.runs || 0);
 
-  if (isBowlingCard || isBowlingHeavyAR) {
+  if (player?.role === 'Bowler') {
     return [
       { label: 'MAT', value: st.matches || '-' },
       { label: 'WKTS', value: st.wickets || '-' },
       { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
-      { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', highlight: true, title: 'Bowling Strike Rate (Balls per Wicket)' },
+      { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', title: 'Bowling Strike Rate (Balls per Wicket)' },
       { label: 'RUNS', value: st.runs || '-' },
       { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' }
+    ];
+  }
+
+  if (player?.role === 'All-Rounder' && player?.bowlingType && player.bowlingType !== 'None' && wkts >= 10 && bsr > 0) {
+    return [
+      { label: 'MAT', value: st.matches || '-' },
+      { label: 'RUNS', value: st.runs || '-' },
+      { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' },
+      { label: 'WKTS', value: st.wickets || '-' },
+      { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
+      { label: 'B.SR', value: bsr.toFixed(1), title: 'Bowling Strike Rate (Balls per Wicket)' }
     ];
   }
 
@@ -108,6 +117,19 @@ function getPlayerStatBoxes(player, stats) {
     { label: 'WKTS', value: st.wickets || '-' },
     { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' }
   ];
+}
+
+function renderPlayerStatGrid(player, stats, extraClass = '') {
+  return (
+    <div className={`ag-stats-grid ${extraClass}`.trim()}>
+      {getPlayerStatBoxes(player, stats).map((box) => (
+        <div key={box.label} className="ag-stat-box" title={box.title || undefined}>
+          <span>{box.label}</span>
+          <strong>{box.value}</strong>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const SQUAD_ORDER_GROUPS = [
@@ -2340,14 +2362,7 @@ function AuctionGameInner() {
                     </div>
                   </div>
 
-                  <div className="ag-stats-grid">
-                    {getPlayerStatBoxes(p, displayStats).map((box) => (
-                      <div key={box.label} className={`ag-stat-box ${box.highlight ? 'is-highlight' : ''}`} title={box.title || undefined}>
-                        <span>{box.label}</span>
-                        <strong>{box.value}</strong>
-                      </div>
-                    ))}
-                  </div>
+                  {renderPlayerStatGrid(p, displayStats)}
                 </div>
 
                 <div className="ag-bidding-box">
@@ -3004,14 +3019,7 @@ function AuctionGameInner() {
                   <span className="ag-mini-style-chip" style={{ color: '#fde68a' }}>{batLabel}</span>
                   <span className="ag-mini-style-chip" style={{ color: '#7dd3fc' }}>{bowlLabel}</span>
                 </div>
-                <div className="ag-stats-grid ag-mini-stats">
-                  {getPlayerStatBoxes(inspectedPlayer, st).map((box) => (
-                    <div key={box.label} className={`ag-stat-box ${box.highlight ? 'is-highlight' : ''}`} title={box.title || undefined}>
-                      <span>{box.label}</span>
-                      <strong>{box.value}</strong>
-                    </div>
-                  ))}
-                </div>
+                {renderPlayerStatGrid(inspectedPlayer, st, 'ag-mini-stats')}
               </div>
             </div>
           </div>
