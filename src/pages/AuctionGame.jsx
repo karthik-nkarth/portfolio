@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.35';
+const APP_VERSION = 'v1.36';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -75,6 +75,40 @@ function useIsDesktopArena() {
   return isDesktop;
 }
 const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+
+function getPlayerStatBoxes(player, stats) {
+  const st = stats || {};
+  const wkts = Number(st.wickets || 0);
+  const mats = Number(st.matches || 0);
+  const rawBsr = Number(st.bowlingStrikeRate || 0);
+  const bsr = rawBsr > 0
+    ? rawBsr
+    : (wkts > 0 && mats > 0 && player?.bowlingType && player.bowlingType !== 'None'
+      ? Math.round(Math.min(60, Math.max(11.5, ((player.role === 'Bowler' ? 22.2 : 18.0) * mats) / wkts)) * 10) / 10
+      : 0);
+  const isBowlingCard = player?.role === 'Bowler';
+  const isBowlingHeavyAR = player?.role === 'All-Rounder' && bsr > 0 && wkts >= 40 && wkts * 18 > Number(st.runs || 0);
+
+  if (isBowlingCard || isBowlingHeavyAR) {
+    return [
+      { label: 'MAT', value: st.matches || '-' },
+      { label: 'WKTS', value: st.wickets || '-' },
+      { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
+      { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', highlight: true, title: 'Bowling Strike Rate (Balls per Wicket)' },
+      { label: 'RUNS', value: st.runs || '-' },
+      { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' }
+    ];
+  }
+
+  return [
+    { label: 'MAT', value: st.matches || '-' },
+    { label: 'RUNS', value: st.runs || '-' },
+    { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' },
+    { label: 'AVG', value: st.average ? Number(st.average).toFixed(1) : '-' },
+    { label: 'WKTS', value: st.wickets || '-' },
+    { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' }
+  ];
+}
 
 const SQUAD_ORDER_GROUPS = [
   { key: 'open', title: '1. OPENING / TOP ORDER', badge: 'OPEN', rank: 1 },
@@ -2307,12 +2341,12 @@ function AuctionGameInner() {
                   </div>
 
                   <div className="ag-stats-grid">
-                    <div className="ag-stat-box"><span>MAT</span><strong>{displayStats?.matches || '-'}</strong></div>
-                    <div className="ag-stat-box"><span>RUNS</span><strong>{displayStats?.runs || '-'}</strong></div>
-                    <div className="ag-stat-box"><span>SR</span><strong>{displayStats?.strikeRate ? Number(displayStats.strikeRate).toFixed(1) : '-'}</strong></div>
-                    <div className="ag-stat-box"><span>AVG</span><strong>{displayStats?.average ? Number(displayStats.average).toFixed(1) : '-'}</strong></div>
-                    <div className="ag-stat-box"><span>WKTS</span><strong>{displayStats?.wickets || '-'}</strong></div>
-                    <div className="ag-stat-box"><span>ECON</span><strong>{displayStats?.economy ? Number(displayStats.economy).toFixed(2) : '-'}</strong></div>
+                    {getPlayerStatBoxes(p, displayStats).map((box) => (
+                      <div key={box.label} className={`ag-stat-box ${box.highlight ? 'is-highlight' : ''}`} title={box.title || undefined}>
+                        <span>{box.label}</span>
+                        <strong>{box.value}</strong>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
@@ -2971,12 +3005,12 @@ function AuctionGameInner() {
                   <span className="ag-mini-style-chip" style={{ color: '#7dd3fc' }}>{bowlLabel}</span>
                 </div>
                 <div className="ag-stats-grid ag-mini-stats">
-                  <div className="ag-stat-box"><span>MAT</span><strong>{st?.matches || '-'}</strong></div>
-                  <div className="ag-stat-box"><span>RUNS</span><strong>{st?.runs || '-'}</strong></div>
-                  <div className="ag-stat-box"><span>SR</span><strong>{st?.strikeRate ? Number(st.strikeRate).toFixed(1) : '-'}</strong></div>
-                  <div className="ag-stat-box"><span>AVG</span><strong>{st?.average ? Number(st.average).toFixed(1) : '-'}</strong></div>
-                  <div className="ag-stat-box"><span>WKTS</span><strong>{st?.wickets || '-'}</strong></div>
-                  <div className="ag-stat-box"><span>ECON</span><strong>{st?.economy ? Number(st.economy).toFixed(2) : '-'}</strong></div>
+                  {getPlayerStatBoxes(inspectedPlayer, st).map((box) => (
+                    <div key={box.label} className={`ag-stat-box ${box.highlight ? 'is-highlight' : ''}`} title={box.title || undefined}>
+                      <span>{box.label}</span>
+                      <strong>{box.value}</strong>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

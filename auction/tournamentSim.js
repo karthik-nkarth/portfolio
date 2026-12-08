@@ -302,6 +302,10 @@ function pickMatchPotm(winnerEntry, squad, stadium, randFn = Math.random) {
     } else {
       score += Math.max(r.batting || 0, r.paceBowling || 0, r.spinBowling || 0) * 0.35;
     }
+    const bsr = Number(pl.stats?.bowlingStrikeRate || 0);
+    if (bowlPeak >= 74 && bsr > 0 && bsr <= 19.2) {
+      score += bsr <= 17.0 ? 4.5 : 2.5;
+    }
     if (winnerEntry?.roles?.captain?.id === pl.id) score += 4;
     score += (randFn() - 0.5) * 14;
     return { pl, score };
@@ -720,7 +724,9 @@ function computeSeasonPlayerAwards(allMatches, qualified, squadLookup, championI
             : isPace
             ? rawSkill * paceBias
             : rawSkill;
-          return { e, rawSkill, skill: pitchAdjusted };
+          const bsr = Number(e.stats?.bowlingStrikeRate || 0);
+          const bsrMultiplier = bsr > 0 ? Math.max(0.75, Math.min(1.32, 22.0 / bsr)) : 1.0;
+          return { e, rawSkill, skill: pitchAdjusted * bsrMultiplier };
         })
         .filter((x) => x.rawSkill >= 58 || x.e.role === 'Bowler')
         .sort((a, b) => b.skill - a.skill)

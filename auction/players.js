@@ -337,6 +337,48 @@ const EXTRA_INDIAN_PLAYERS = [
   ['thampi', 'Basil Thampi', 'India', 'Modern Star', 'Bowler', 'Lower Order', 'Pace', 'RHB', 'Right-arm fast-medium', 'Basil_Thampi', '2017 Prime • Emerging Player Yorkers', 25, 32, 95, 8, 22, 9.6, 14, 5, 8, 16, 79, 0, 76, 0, 58, 77]
 ];
 
+function clampRating(min, max, val) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function computeBowlingStrikeRate({ matches = 0, wickets = 0, bowlingType = 'None', role = '', bowlSkill = 0, bowlingAvg = 0, economy = 0 }) {
+  const wkts = Number(wickets || 0);
+  const mats = Number(matches || 0);
+  const econ = Number(economy || 0);
+  if (bowlingType === 'None' || wkts <= 0) return 0;
+
+  const bAvg = Number(bowlingAvg || 0);
+  if (bAvg > 0 && econ > 0) {
+    return Math.round(clampRating(11.5, 60.0, (bAvg * 6) / econ) * 10) / 10;
+  }
+
+  if (mats <= 0) return 0;
+  // Specialist bowlers average ~3.7 overs/match; all-rounders scale down by bowling workload
+  let estBallsPerMatch = 22.2;
+  if (role !== 'Bowler') {
+    if (bowlSkill >= 90) estBallsPerMatch = 21.6;
+    else if (bowlSkill >= 80) estBallsPerMatch = 18.0;
+    else if (bowlSkill >= 65) estBallsPerMatch = 13.5;
+    else estBallsPerMatch = 9.0;
+  }
+  return Math.round(clampRating(11.5, 60.0, (estBallsPerMatch * mats) / wkts) * 10) / 10;
+}
+
+function adjustSkillWithBowlingStats(curatedSkill, { economy = 0, bowlingStrikeRate = 0, wickets = 0, role = '' }) {
+  if (curatedSkill <= 0 || wickets < 10 || economy <= 0 || bowlingStrikeRate <= 0) return curatedSkill;
+  if (role !== 'Bowler' && curatedSkill < 72) return curatedSkill;
+
+  const econScore = clampRating(48, 99, Math.round(99 - Math.max(0, economy - 6.85) * 10.0));
+  const bsrScore = clampRating(45, 99, Math.round(99 - Math.max(0, bowlingStrikeRate - 16.0) * 2.4));
+  const statBowlIndex = econScore * 0.52 + bsrScore * 0.48;
+
+  const statWeight = role === 'Bowler'
+    ? (wickets >= 25 ? 0.30 : 0.20)
+    : (wickets >= 40 ? 0.22 : 0.14);
+
+  return clampRating(25, 99, Math.round(curatedSkill * (1 - statWeight) + statBowlIndex * statWeight));
+}
+
 function computeBasePrice(overall) {
   if (overall >= 94) return 3500;
   if (overall >= 90) return 2500;
@@ -350,9 +392,32 @@ function expandPlayer(row) {
   const [
     id, name, country, era, role, battingPosition, bowlingType, battingStyle, bowlingStyle,
     wikiTitle, primeNote, matches, runs, strikeRate, average, wickets, economy,
-    batting, topOrder, middleOrder, lowerOrder, paceBowling, spinBowling, fielding,
-    wicketkeeping, captaincy, impact
+    batting, topOrder, middleOrder, lowerOrder, rawPaceBowling, rawSpinBowling, fielding,
+    wicketkeeping, captaincy, rawImpact
   ] = row;
+
+  const rawBowlSkill = Math.max(rawPaceBowling, rawSpinBowling);
+  const bowlingStrikeRate = computeBowlingStrikeRate({
+    matches,
+    wickets,
+    bowlingType,
+    role,
+    bowlSkill: rawBowlSkill
+  });
+
+  const paceBowling = bowlingType === 'Pace'
+    ? adjustSkillWithBowlingStats(rawPaceBowling, { economy, bowlingStrikeRate, wickets, role })
+    : rawPaceBowling;
+  const spinBowling = bowlingType === 'Spin'
+    ? adjustSkillWithBowlingStats(rawSpinBowling, { economy, bowlingStrikeRate, wickets, role })
+    : rawSpinBowling;
+
+  let impact = rawImpact;
+  if (role === 'Bowler' && wickets >= 20 && bowlingStrikeRate > 0) {
+    const bsrEdge = bowlingStrikeRate <= 17.5 ? 2 : bowlingStrikeRate <= 19.8 ? 1 : bowlingStrikeRate >= 29.0 ? -2 : 0;
+    const econEdge = economy > 0 && economy <= 7.5 ? 1 : economy >= 9.3 ? -1 : 0;
+    impact = clampRating(40, 99, rawImpact + bsrEdge + econEdge);
+  }
 
   let primarySkill = batting;
   if (role === 'Bowler') {
@@ -386,7 +451,7 @@ function expandPlayer(row) {
     bowlingStyle,
     wikiTitle,
     primeNote,
-    stats: { matches, runs, strikeRate, average, wickets, economy },
+    stats: { matches, runs, strikeRate, average, wickets, economy, bowlingStrikeRate },
     ratings: {
       overall,
       batting,
@@ -464,5 +529,6 @@ export {
   ALL_PLAYERS,
   buildGameAuctionPool,
   getLotSizeForTeamCount,
-  computeBasePrice
+  computeBasePrice,
+  computeBowlingStrikeRate
 };

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { computeBowlingStrikeRate } from './players.js';
 
 const CACHE_DIR = path.join(os.tmpdir(), 'ipl-hof-cache-v3');
 const BASE_URL = 'https://iplhalloffame.com/';
@@ -119,20 +120,36 @@ function parseStatsFromHtml(html, player = {}) {
   const tileAvg = readTile('Average');
 
   const batAvgMatch = text.match(/batted at an average of ([\d.]+)/i);
+  const bowlAvgMatch = text.match(/bowled at an average of ([\d.]+)/i);
   const isBowler = player.role === 'Bowler';
   const average = batAvgMatch ? Number(batAvgMatch[1]) : (!isBowler ? tileAvg : null);
+  const bowlingAvg = bowlAvgMatch ? Number(bowlAvgMatch[1]) : (isBowler ? tileAvg : 0);
 
   if (matches === null && runs === null && wickets === null) {
     return null;
   }
 
+  const finalMatches = matches ?? fallback.matches ?? 0;
+  const finalWickets = wickets ?? fallback.wickets ?? 0;
+  const finalEconomy = economy ?? fallback.economy ?? 0;
+  const computedBsr = computeBowlingStrikeRate({
+    matches: finalMatches,
+    wickets: finalWickets,
+    bowlingType: player.bowlingType,
+    role: player.role,
+    bowlSkill: Math.max(player.ratings?.paceBowling || 0, player.ratings?.spinBowling || 0),
+    bowlingAvg: bowlingAvg || 0,
+    economy: finalEconomy
+  });
+
   return {
-    matches: matches ?? fallback.matches ?? 0,
+    matches: finalMatches,
     runs: runs ?? fallback.runs ?? 0,
     strikeRate: strikeRate ?? fallback.strikeRate ?? 0,
     average: average ?? fallback.average ?? 0,
-    wickets: wickets ?? fallback.wickets ?? 0,
-    economy: economy ?? fallback.economy ?? 0
+    wickets: finalWickets,
+    economy: finalEconomy,
+    bowlingStrikeRate: computedBsr || fallback.bowlingStrikeRate || 0
   };
 }
 
