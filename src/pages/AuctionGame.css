@@ -992,6 +992,7 @@
 .ag-player-sub { font-size: clamp(0.74rem, 0.9vw, 0.88rem); line-height: 1.25; }
 .ag-stats-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
 .ag-stats-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ag-stats-grid.cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
 .ag-stat-box { background: rgba(7, 11, 20, 0.68); border: 1px solid var(--border); border-radius: 10px; padding: clamp(5px, 0.9dvh, 9px) 4px; text-align: center; }
 .ag-stat-box span { display: block; font-size: 0.62rem; color: #94a3b8; }
 .ag-stat-box strong { font-family: ui-monospace, monospace; font-size: clamp(0.84rem, 1vw, 0.98rem); }
@@ -1212,6 +1213,10 @@
 .ag-mini-styles { position: relative; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .ag-mini-style-chip { background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
 .ag-mini-stats { position: relative; gap: 6px; }
+.ag-mini-stats.cols-7 { gap: 4px; }
+.ag-mini-stats.cols-7 .ag-stat-box { padding: 5px 2px; }
+.ag-mini-stats.cols-7 .ag-stat-box span { font-size: 0.52rem; }
+.ag-mini-stats.cols-7 .ag-stat-box strong { font-size: 0.74rem; }
 
 .ag-verdict-hero { padding: 24px; text-align: center; }
 .ag-verdict-hero-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-top: 12px; }
@@ -1355,6 +1360,9 @@
   .ag-center-duo .ag-stat-box { padding: 6px 2px; }
   .ag-center-duo .ag-stat-box span { font-size: 0.56rem; }
   .ag-center-duo .ag-stat-box strong { font-size: 0.82rem; }
+  .ag-center-duo .ag-stats-grid.cols-7 { gap: 4px; }
+  .ag-center-duo .ag-stats-grid.cols-7 .ag-stat-box span { font-size: 0.5rem; }
+  .ag-center-duo .ag-stats-grid.cols-7 .ag-stat-box strong { font-size: 0.72rem; }
   .ag-center-duo .ag-bidding-box { padding: 10px 12px; }
   .ag-center-duo .ag-bid-base-val { font-size: 1.05rem; }
   .ag-center-duo .ag-bid-high-val { font-size: 1.24rem; }

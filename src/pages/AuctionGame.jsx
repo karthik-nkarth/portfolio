@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.41';
+const APP_VERSION = 'v1.42';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -106,6 +106,7 @@ function getPlayerStatBoxes(player, stats) {
       { label: 'MAT', value: st.matches || '-' },
       { label: 'RUNS', value: st.runs || '-' },
       { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' },
+      { label: 'AVG', value: st.average ? Number(st.average).toFixed(1) : '-' },
       { label: 'WKTS', value: st.wickets || '-' },
       { label: 'ECON', value: st.economy ? Number(st.economy).toFixed(2) : '-' },
       { label: 'B.SR', value: bsr > 0 ? bsr.toFixed(1) : '-', title: 'Bowling Strike Rate (Balls per Wicket)' }
@@ -131,7 +132,7 @@ function getPlayerStatBoxes(player, stats) {
 
 function renderPlayerStatGrid(player, stats, extraClass = '') {
   const boxes = getPlayerStatBoxes(player, stats);
-  const colClass = boxes.length === 4 ? 'cols-4' : '';
+  const colClass = boxes.length === 4 ? 'cols-4' : boxes.length === 7 ? 'cols-7' : '';
   return (
     <div className={`ag-stats-grid ${colClass} ${extraClass}`.trim()}>
       {boxes.map((box) => (
@@ -529,7 +530,7 @@ function AvatarIcon({ color, isHost, label }) {
 
 function WoodMalletSvg() {
   return (
-    <svg viewBox="0 -14 162 118" width="146" height="106" aria-hidden="true">
+    <svg viewBox="0 -36 162 140" width="154" height="133" style={{ overflow: 'visible' }} aria-hidden="true">
       <defs>
         <linearGradient id="agWoodHead" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#4e2309" />
