@@ -151,7 +151,7 @@ export function createAuctionRouter(getDb) {
 
   router.post('/create', async (req, res) => {
     try {
-      const result = await service.createRoom({ hostName: req.body?.hostName });
+      const result = await service.createRoom({ hostName: req.body?.hostName, clientVersion: req.body?.clientVersion });
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
       res.json({ ok: true, teamId: result.teamId, secretToken: result.secretToken, state: serializeRoom(result.room, result.teamId) });
     } catch {
@@ -202,8 +202,8 @@ export function createAuctionRouter(getDb) {
   router.get('/state', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-      const { roomId, teamId, v, fresh, delta, kl, kp } = req.query;
-      const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1' });
+      const { roomId, teamId, v, fresh, delta, kl, kp, cv } = req.query;
+      const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1', teamId, clientAppVersion: cv });
       if (result.error) return res.status(result.status || 404).json({ ok: false, error: result.error, appVersion: AUCTION_APP_VERSION, quotaExceeded: Boolean(result.quotaExceeded), expired: Boolean(result.expired) });
       if (result.unchanged) return res.json({ ok: true, unchanged: true, appVersion: AUCTION_APP_VERSION });
       const serOpts = delta === '1' ? { delta: true, knownLot: kl, knownPhase: kp } : {};
@@ -214,7 +214,7 @@ export function createAuctionRouter(getDb) {
   });
 
   router.get('/stream', async (req, res) => {
-    const { roomId, teamId } = req.query;
+    const { roomId, teamId, cv } = req.query;
     if (!roomId) return res.status(400).end();
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -247,7 +247,10 @@ export function createAuctionRouter(getDb) {
 
     const unsub = service.subscribeRoom(roomId, pushRoom);
     try {
-      const init = await service.getState({ roomId });
+      if (teamId && teamId !== 'SPECTATOR') {
+        await service.syncTeamVersion({ roomId, teamId, clientAppVersion: cv }).catch(() => {});
+      }
+      const init = await service.getState({ roomId, teamId, clientAppVersion: cv });
       if (init?.room) pushRoom(init.room);
       else if (init?.error) {
         res.write(`event: room_error\ndata: ${JSON.stringify({ error: init.error, expired: Boolean(init.expired) })}\n\n`);

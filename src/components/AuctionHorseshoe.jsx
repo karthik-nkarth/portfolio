@@ -30,12 +30,21 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
         const isMe = t.id === myTeamId;
         const isSel = t.id === selectedTeamId;
         const isSkip = Boolean(t.skippedCurrent && !isLead);
+        const isOutdated = Boolean(!t.quit && t.isOutdated);
         const teamColor = t.theme?.color || '#38bdf8';
         const bidSeq = t.currentLotBidSeq || 0;
         const showPaddle = isLead && Boolean(t.currentLotStep);
 
         return (
-          <div key={t.id} className={`ag-pod-wrap is-${side}`}>
+          <div key={t.id} className={`ag-pod-wrap is-${side} ${isOutdated ? 'is-outdated' : ''}`}>
+            {isOutdated && (
+              <span
+                className={`ag-chair-ver-badge is-${side}`}
+                title={`${t.name} is using an older game version — refresh needed`}
+              >
+                ⚠ Old ver
+              </span>
+            )}
             {/* Executive chair + seated person wearing a regular team-colored baseball cap */}
             <svg
               viewBox="0 -8 76 82"
@@ -128,9 +137,9 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
             {/* Small individual round circular table */}
             <button
               type="button"
-              className={`ag-round-pod ${isLead ? 'is-lead' : ''} ${isSel ? 'is-sel' : ''} ${isSkip ? 'is-skip' : ''}`}
+              className={`ag-round-pod ${isLead ? 'is-lead' : ''} ${isSel ? 'is-sel' : ''} ${isSkip ? 'is-skip' : ''} ${isOutdated ? 'is-outdated' : ''}`}
               onClick={() => onSelectTeam(t.id)}
-              title={`${t.name}${isMe ? ' (You)' : ''} • ₹${Number(t.purse || 0).toLocaleString('en-IN')} • ${t.squadCount}/12 • OS ${t.overseasCount}/4`}
+              title={`${t.name}${isMe ? ' (You)' : ''} • ₹${Number(t.purse || 0).toLocaleString('en-IN')} • ${t.squadCount}/12 • OS ${t.overseasCount}/4${isOutdated ? ' • ⚠ Using older version (needs refresh)' : ''}`}
             >
               {showPaddle ? (
                 <span
@@ -240,11 +249,12 @@ export const MobileTeamsBench = memo(function MobileTeamsBench({
         const isMe = t.id === myTeamId;
         const isSel = t.id === selectedTeamId;
         const isSkip = Boolean(t.skippedCurrent && !isLead);
+        const isOutdated = Boolean(!t.quit && t.isOutdated);
         return (
           <button
             key={t.id}
             type="button"
-            className={`ag-mob-seat ${isLead ? 'is-lead' : ''} ${isSkip ? 'is-skip' : ''} ${isSel ? 'is-sel' : ''}`}
+            className={`ag-mob-seat ${isLead ? 'is-lead' : ''} ${isSkip ? 'is-skip' : ''} ${isSel ? 'is-sel' : ''} ${isOutdated ? 'is-outdated' : ''}`}
             onClick={() => onSelectTeam(t.id)}
             aria-expanded={isSel}
           >
@@ -254,6 +264,14 @@ export const MobileTeamsBench = memo(function MobileTeamsBench({
                 <span className="ag-mob-seat-name">
                   {t.name}{isMe ? ' (You)' : ''}
                 </span>
+                {isOutdated && (
+                  <span
+                    className="ag-mob-outdated-pill"
+                    title={`${t.name} is using an older game version — refresh needed`}
+                  >
+                    ⚠ Old ver
+                  </span>
+                )}
                 {t.currentLotStep ? (
                   <span
                     key={`${t.id}-${t.currentLotBidSeq || 0}`}
