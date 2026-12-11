@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AUCTION_APP_VERSION as APP_VERSION } from '../../auction/version.js';
 import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
 import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
-
-const APP_VERSION = 'v1.45';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -542,6 +541,41 @@ function AvatarIcon({ color, isHost, label }) {
   );
 }
 
+function UpdateNoticeOverlay({ availableUpdate, updateDismissed, onDismiss }) {
+  if (!availableUpdate) return null;
+  if (updateDismissed) {
+    return (
+      <button
+        type="button"
+        className="ag-update-fab"
+        onClick={() => window.location.reload()}
+        title="Refresh page to load the latest update"
+      >
+        🔄 Update ({availableUpdate}) • Refresh
+      </button>
+    );
+  }
+  return (
+    <div className="ag-modal-bg ag-update-modal-bg" onClick={onDismiss}>
+      <div className="ag-card ag-update-modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-live="polite">
+        <div className="ag-tag ag-tag-gold" style={{ marginBottom: 8 }}>NEW UPDATE ({availableUpdate})</div>
+        <h3 style={{ margin: '0 0 8px' }}>New Version Available</h3>
+        <p className="ag-muted" style={{ marginBottom: 16 }}>
+          There is a new version updated: please refresh the page to get the latest fixes and ratings (your active seat stays saved).
+        </p>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button type="button" className="ag-btn ag-btn-gold" style={{ flex: 1 }} onClick={() => window.location.reload()}>
+            ↻ Refresh Page
+          </button>
+          <button type="button" className="ag-btn ag-btn-cyan-outline" onClick={onDismiss}>
+            Later
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function WoodMalletSvg() {
   return (
     <svg viewBox="0 -36 162 140" width="154" height="133" style={{ overflow: 'visible' }} aria-hidden="true">
@@ -674,6 +708,8 @@ function AuctionGameInner() {
   const [optimisticBid, setOptimisticBid] = useState(null);
   const [bidLockInfo, setBidLockInfo] = useState(null);
   const [missedHammerToast, setMissedHammerToast] = useState(null);
+  const [availableUpdate, setAvailableUpdate] = useState(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [liveStatsMap, setLiveStatsMap] = useState({});
   const [cardImgMap, setCardImgMap] = useState({});
   const [rolesDraft, setRolesDraft] = useState({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
@@ -972,6 +1008,12 @@ function AuctionGameInner() {
     }, 1560);
   }
 
+  function checkServerAppVersion(ver) {
+    if (ver && ver !== APP_VERSION) {
+      setAvailableUpdate((prev) => (prev === ver ? prev : ver));
+    }
+  }
+
   async function apiPost(path, body) {
     const t0 = Date.now();
     const payload = { ...(body || {}) };
@@ -985,6 +1027,7 @@ function AuctionGameInner() {
     });
     const data = await res.json();
     const t1 = Date.now();
+    checkServerAppVersion(data?.appVersion || data?.state?.appVersion);
     if (data?.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
     return data;
   }
@@ -1299,6 +1342,30 @@ function AuctionGameInner() {
     return () => clearTimeout(t);
   }, [showQuitModal]);
 
+  // Check for newly deployed version on mount, tab wake, and periodically when on landing screen
+  useEffect(() => {
+    let alive = true;
+    const pingVersion = () => {
+      fetch('/api/auction/version', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (alive && d?.appVersion) checkServerAppVersion(d.appVersion);
+        })
+        .catch(() => {});
+    };
+    pingVersion();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') pingVersion();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const id = !state ? setInterval(pingVersion, 45000) : null;
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVis);
+      if (id) clearInterval(id);
+    };
+  }, [Boolean(state)]);
+
   // Auto-quit finished results view strictly 30 minutes after results are shown & notify backend cleanup
   useEffect(() => {
     if (state?.phase !== 'ANALYZED' || !state?.expiresAt) return;
@@ -1368,6 +1435,7 @@ function AuctionGameInner() {
       if (res.ok && data?.ok) {
         initialSyncDoneRef.current = true;
         setReconnecting(false);
+        checkServerAppVersion(data?.appVersion || data?.state?.appVersion);
         if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
         if (!data.unchanged && data.state) {
           applyNewState(data.state, null, forceFresh || queryV === 0);
@@ -1400,6 +1468,7 @@ function AuctionGameInner() {
         const msg = JSON.parse(ev.data);
         if (msg?.ok && msg.state) {
           initialSyncDoneRef.current = true;
+          checkServerAppVersion(msg.state.appVersion);
           if (msg.state.serverNow) {
             const now = Date.now();
             syncClock(msg.state.serverNow, now, now);
@@ -2054,6 +2123,11 @@ function AuctionGameInner() {
         <div className="ag-bottom-left">
           <span className="ag-version-pill">{APP_VERSION}</span>
         </div>
+        <UpdateNoticeOverlay
+          availableUpdate={availableUpdate}
+          updateDismissed={updateDismissed}
+          onDismiss={() => setUpdateDismissed(true)}
+        />
       </div>
     );
   }
@@ -3124,6 +3198,12 @@ function AuctionGameInner() {
           <span className="ag-version-pill">{APP_VERSION}</span>
         </div>
       </div>
+
+      <UpdateNoticeOverlay
+        availableUpdate={availableUpdate}
+        updateDismissed={updateDismissed}
+        onDismiss={() => setUpdateDismissed(true)}
+      />
 
       {showQuitModal && (
         <div className="ag-modal-bg" onClick={() => setShowQuitModal(false)}>

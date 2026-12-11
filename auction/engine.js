@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { AUCTION_APP_VERSION } from './version.js';
 import { ALL_KNOWN_PLAYERS, ALL_PLAYERS, buildGameAuctionPool, computeBowlingStrikeRate, getLotSizeForTeamCount } from './players.js';
 import { getPlayerFunFact } from './facts.js';
 import { evaluateCaptainChemistry } from './captainChemistry.js';
@@ -1174,6 +1175,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
   if (options.delta && Number(options.knownLot) === lotNumber && options.knownPhase === room.phase) {
     return {
       delta: true,
+      appVersion: AUCTION_APP_VERSION,
       version: room.version || 1,
       serverNow: now,
       roomId: room.roomId,
@@ -1231,6 +1233,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
   const nextPlayerId = nextPlayerIds[0] || null;
 
   return {
+    appVersion: AUCTION_APP_VERSION,
     version: room.version || 1,
     serverNow: now,
     roomId: room.roomId,

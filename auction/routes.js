@@ -1,4 +1,5 @@
 import express from 'express';
+import { AUCTION_APP_VERSION } from './version.js';
 import { ALL_PLAYERS } from './players.js';
 import { buildPlayerScoutingProfile, createAuctionService, serializeRoom } from './engine.js';
 import { buildFallbackSvg } from './wikipedia.js';
@@ -193,13 +194,18 @@ export function createAuctionRouter(getDb) {
     }
   });
 
+  router.get('/version', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, appVersion: AUCTION_APP_VERSION });
+  });
+
   router.get('/state', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       const { roomId, teamId, v, fresh, delta, kl, kp } = req.query;
       const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1' });
-      if (result.error) return res.status(result.status || 404).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded), expired: Boolean(result.expired) });
-      if (result.unchanged) return res.json({ ok: true, unchanged: true });
+      if (result.error) return res.status(result.status || 404).json({ ok: false, error: result.error, appVersion: AUCTION_APP_VERSION, quotaExceeded: Boolean(result.quotaExceeded), expired: Boolean(result.expired) });
+      if (result.unchanged) return res.json({ ok: true, unchanged: true, appVersion: AUCTION_APP_VERSION });
       const serOpts = delta === '1' ? { delta: true, knownLot: kl, knownPhase: kp } : {};
       res.json({ ok: true, state: serializeRoom(result.room, teamId || null, serOpts) });
     } catch {
