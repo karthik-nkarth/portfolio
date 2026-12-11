@@ -14,7 +14,7 @@ const CATEGORY_SHORT_LABEL = {
 const CAPTAIN_CHEMISTRY_MAP = {
   dhoni: {
     raina: { delta: { topOrderBatting: 3, middleOrderBatting: 2, fieldingQuality: 1 }, note: 'CSK #3 Mr. IPL surge under Dhoni' },
-    jadeja: { delta: { lowerOrderBatting: 3, spinBowling: 3 }, note: 'Clutch finisher & all-phase spinner under Dhoni' },
+    jadeja: { delta: { lowerOrderBatting: 3, spinBowling: 3 }, note: 'Clutch finisher & India/CSK core under Dhoni' },
     bravo: { delta: { paceBowling: 4, lowerOrderBatting: 2 }, note: '2x Purple Cap death master under Dhoni' },
     ashwin: { delta: { spinBowling: 4 }, note: 'Powerplay carrom-ball weapon backed by Dhoni' },
     watson: { delta: { topOrderBatting: 4 }, note: '2018 Final 117* revival opening for Dhoni' },
@@ -29,23 +29,42 @@ const CAPTAIN_CHEMISTRY_MAP = {
     hussey: { delta: { topOrderBatting: 3 }, note: 'Mr. Cricket 733-run peak opening under Dhoni' },
     bollinger: { delta: { paceBowling: 3 }, note: '2x title-winning left-arm pace under Dhoni' },
     rahane: { delta: { topOrderBatting: 2, middleOrderBatting: 2 }, note: '172 SR 2.0 reinvention under Dhoni' },
+    rohit: { delta: { topOrderBatting: 3 }, note: 'India international white-ball opener unleashed by Dhoni' },
+    kohli: { delta: { topOrderBatting: 3 }, note: 'India international chase master groomed under Dhoni' },
+    bumrah: { delta: { paceBowling: 3 }, note: 'India international death spearhead backed early by Dhoni' },
+    zaheer: { delta: { paceBowling: 3 }, note: '2011 World Cup India pace leader under Dhoni' },
+    yuvraj: { delta: { middleOrderBatting: 3, spinBowling: 1 }, note: '2007/2011 World Cup MVP under India captain Dhoni' },
+    harbhajan: { delta: { spinBowling: 3 }, note: 'India & CSK championship off-spin under Dhoni' },
+    bhuvi: { delta: { paceBowling: 2 }, note: 'India Champions Trophy swing spearhead under Dhoni' },
+    shami: { delta: { paceBowling: 2 }, note: '2015 World Cup India strike pacer under Dhoni' },
+    gambhir: { delta: { topOrderBatting: 2 }, note: '2007/2011 World Cup Finals hero under Dhoni' },
     jadhav: { delta: { middleOrderBatting: -4, lowerOrderBatting: -3 }, note: '2020 CSK middle/death slowdown under Dhoni' },
     stokes: { delta: { middleOrderBatting: -3 }, note: 'Disrupted injury/form spell under Dhoni' },
     flintoff: { delta: { middleOrderBatting: -2, paceBowling: -2 }, note: 'Short 2009 struggle under Dhoni' },
     vijay_s: { delta: { middleOrderBatting: -2 }, note: 'Quiet CSK middle-order stint' }
   },
   rohit: {
-    bumrah: { delta: { paceBowling: 4, impactPlayer: 1 }, note: 'Elite all-phase spearhead across 5 titles with Rohit' },
+    bumrah: { delta: { paceBowling: 4, impactPlayer: 1 }, note: 'Elite all-phase spearhead for MI & India under Rohit' },
     malinga: { delta: { paceBowling: 4 }, note: 'Unmatched death bowling dynasty with Rohit' },
     pollard: { delta: { middleOrderBatting: 3, lowerOrderBatting: 3 }, note: 'Clutch finishing heist partner under Rohit' },
-    hardik: { delta: { middleOrderBatting: 3, lowerOrderBatting: 3, paceBowling: 2 }, note: 'Peak explosive all-rounder years under Rohit' },
-    sky: { delta: { middleOrderBatting: 4 }, note: 'Unlocked 360 dominance at #3/4 under Rohit' },
+    hardik: { delta: { middleOrderBatting: 3, lowerOrderBatting: 3, paceBowling: 2 }, note: 'Peak explosive all-rounder years for MI & India under Rohit' },
+    sky: { delta: { middleOrderBatting: 4 }, note: 'Unlocked 360 dominance for MI & India under Rohit' },
     krunal: { delta: { spinBowling: 3, middleOrderBatting: 2 }, note: '2017 Final POTM all-rounder under Rohit' },
     boult: { delta: { paceBowling: 4 }, note: 'First-over Powerplay wrecker under Rohit' },
     dekock: { delta: { topOrderBatting: 3 }, note: 'Back-to-back MI title opener under Rohit' },
     simmons: { delta: { topOrderBatting: 3 }, note: '2014–15 MI title launchpad under Rohit' },
     tilak: { delta: { middleOrderBatting: 3 }, note: 'Clean left-hand core backed early by Rohit' },
     chahar_r: { delta: { spinBowling: 3 }, note: 'Double-title middle-overs leg-spin under Rohit' },
+    kohli: { delta: { topOrderBatting: 3 }, note: 'India World Cup & Champions Trophy batting pillar under Rohit' },
+    jadeja: { delta: { lowerOrderBatting: 2, spinBowling: 2 }, note: 'India multi-ICC title all-rounder under Rohit' },
+    kuldeep: { delta: { spinBowling: 3 }, note: 'India World Cup & CT strike wrist-spinner under Rohit' },
+    arshdeep: { delta: { paceBowling: 3 }, note: '2024 T20 WC leading India left-arm pacer under Rohit' },
+    axar: { delta: { spinBowling: 2, lowerOrderBatting: 2 }, note: '2024 T20 WC clutch India teammate under Rohit' },
+    shami: { delta: { paceBowling: 3 }, note: '2023 WC & 2025 CT India strike pacer under Rohit' },
+    klrahul: { delta: { topOrderBatting: 2, wicketkeeping: 1 }, note: 'India international middle/top-order core under Rohit' },
+    gill: { delta: { topOrderBatting: 2 }, note: 'India ODI opening partnership with Rohit' },
+    siraj: { delta: { paceBowling: 2 }, note: 'India new-ball attack partner under Rohit' },
+    varun: { delta: { spinBowling: 2 }, note: '2025 Champions Trophy mystery-spin weapon under Rohit' },
     archer: { delta: { paceBowling: -4 }, note: 'Injury-hit 9.5+ econ MI spell under Rohit' },
     jordan: { delta: { paceBowling: -4 }, note: 'Expensive 2023 death-overs leak under Rohit' },
     finch: { delta: { topOrderBatting: -3 }, note: 'Brief 2015 MI opening drought under Rohit' },
@@ -53,18 +72,47 @@ const CAPTAIN_CHEMISTRY_MAP = {
   },
   kohli: {
     abd: { delta: { middleOrderBatting: 5, impactPlayer: 1 }, note: 'Historic 229 & 215* Mr. 360 partnership with Kohli' },
-    chahal: { delta: { spinBowling: 4 }, note: 'Chinnaswamy attacking wicket peak under Kohli' },
+    chahal: { delta: { spinBowling: 4 }, note: 'Chinnaswamy & India attacking wicket peak under Kohli' },
     gayle: { delta: { topOrderBatting: 3 }, note: 'Explosive top-order stand era with Kohli' },
-    siraj: { delta: { paceBowling: 4 }, note: 'Backed into strike new-ball weapon by Kohli' },
+    siraj: { delta: { paceBowling: 4 }, note: 'Backed into strike India/RCB new-ball weapon by Kohli' },
     harshal: { delta: { paceBowling: 4 }, note: 'Record 32-wicket Purple Cap 2021 under Kohli' },
     dk_p: { delta: { topOrderBatting: 3 }, note: 'Maiden century opening chemistry with Kohli' },
     starc: { delta: { paceBowling: 3 }, note: '2015 fiery left-arm burst under Kohli' },
+    rohit: { delta: { topOrderBatting: 3 }, note: 'India international top-order pillar under Kohli' },
+    bumrah: { delta: { paceBowling: 3 }, note: 'India all-format bowling spearhead under Kohli' },
+    shami: { delta: { paceBowling: 3 }, note: 'India pace bowling spearhead under Kohli' },
+    bhuvi: { delta: { paceBowling: 3 }, note: 'India white-ball new-ball & death partner under Kohli' },
+    jadeja: { delta: { spinBowling: 2, fieldingQuality: 2 }, note: 'India Test/ODI core all-rounder under Kohli' },
+    ashwin: { delta: { spinBowling: 2 }, note: 'India championship spin twin under Kohli' },
+    kuldeep: { delta: { spinBowling: 3 }, note: 'KulCha India middle-overs wrecker under Kohli' },
+    klrahul: { delta: { topOrderBatting: 2 }, note: 'India international top-order stand partner under Kohli' },
+    pant: { delta: { middleOrderBatting: 2 }, note: 'India fearless counter-attacker backed under Kohli' },
     watson: { delta: { topOrderBatting: -3, paceBowling: -2 }, note: 'Costly 2016–17 RCB form slump under Kohli' },
     dube: { delta: { middleOrderBatting: -4 }, note: 'Low-SR pre-CSK spell under Kohli' },
     finch: { delta: { topOrderBatting: -3 }, note: '2020 RCB opening struggle under Kohli' },
     yuvraj: { delta: { middleOrderBatting: -3 }, note: 'Inconsistent 2014 RCB middle-order run under Kohli' },
     hetmyer: { delta: { middleOrderBatting: -3 }, note: 'Struggled & benched in 2019 RCB under Kohli' },
     unadkat: { delta: { paceBowling: -3 }, note: 'High-economy RCB pace spell under Kohli' }
+  },
+  sky: {
+    tilak: { delta: { middleOrderBatting: 3 }, note: 'India T20I twin left-hand strike partner under SKY' },
+    abhishek: { delta: { topOrderBatting: 3 }, note: 'India T20I powerplay assault unleashed under SKY' },
+    arshdeep: { delta: { paceBowling: 3 }, note: 'India T20I leading wicket-taker under SKY' },
+    varun: { delta: { spinBowling: 4 }, note: 'India T20I comeback mystery-spin wrecker under SKY' },
+    hardik: { delta: { lowerOrderBatting: 2, paceBowling: 2 }, note: 'India T20I all-round enforcer alongside SKY' },
+    bumrah: { delta: { paceBowling: 3 }, note: 'India elite death weapon alongside SKY' },
+    axar: { delta: { spinBowling: 2, lowerOrderBatting: 2 }, note: 'India T20I spin-AR deputy under SKY' },
+    rinku: { delta: { lowerOrderBatting: 3 }, note: 'India T20I finisher backed by SKY' },
+    samson: { delta: { topOrderBatting: 3 }, note: 'India T20I back-to-back century opener under SKY' },
+    bishnoi: { delta: { spinBowling: 2 }, note: 'India T20I middle-overs googly attacker under SKY' }
+  },
+  bumrah: {
+    rohit: { delta: { topOrderBatting: 2 }, note: 'India & MI championship teammate with Bumrah' },
+    kohli: { delta: { topOrderBatting: 2 }, note: 'India international core teammate with Bumrah' },
+    siraj: { delta: { paceBowling: 3 }, note: 'India Test/white-ball new-ball partner alongside Bumrah' },
+    arshdeep: { delta: { paceBowling: 3 }, note: 'India T20 WC lethal left-right pace duo with Bumrah' },
+    shami: { delta: { paceBowling: 3 }, note: 'India 2023 WC dominant pace partnership with Bumrah' },
+    jadeja: { delta: { spinBowling: 2, lowerOrderBatting: 2 }, note: 'India all-format teammate with Bumrah' }
   },
   patidar: {
     kohli: { delta: { topOrderBatting: 4 }, note: 'Anchored back-to-back 2025–26 titles & Final POTM under Patidar' },
@@ -203,28 +251,69 @@ const CAPTAIN_CHEMISTRY_MAP = {
     steyn: { delta: { paceBowling: 3 }, note: 'Ferocious 2009–10 RCB pace duo with Kumble' },
     pandey: { delta: { middleOrderBatting: 3 }, note: 'First Indian IPL centurion backed by Kumble' },
     vinay: { delta: { paceBowling: 3 }, note: 'Smart seam & cutters under Kumble' },
-    kohli: { delta: { middleOrderBatting: 2 }, note: 'Early maturity boosted under mentor Kumble' }
+    kohli: { delta: { middleOrderBatting: 2 }, note: 'Early maturity boosted under mentor Kumble' },
+    sachin: { delta: { topOrderBatting: 2 }, note: 'Long-time India international teammate with Kumble' },
+    zaheer: { delta: { paceBowling: 3 }, note: 'India international spearhead under Kumble' },
+    harbhajan: { delta: { spinBowling: 3 }, note: 'Iconic India twin-spin attack with Kumble' },
+    yuvraj: { delta: { middleOrderBatting: 2 }, note: 'India international core under Kumble' }
   },
   sachin: {
     malinga: { delta: { paceBowling: 4 }, note: 'Peak yorker devastation under Sachin' },
     pollard: { delta: { middleOrderBatting: 3, lowerOrderBatting: 3 }, note: 'Raw MI finishing arrival under Sachin' },
-    harbhajan: { delta: { spinBowling: 3 }, note: 'Economical MI off-spin partnership with Sachin' },
+    harbhajan: { delta: { spinBowling: 3 }, note: 'Economical MI & India spin partnership with Sachin' },
     rayudu: { delta: { middleOrderBatting: 3 }, note: 'Consistent MI breakthrough under Sachin' },
-    zaheer: { delta: { paceBowling: 3 }, note: 'New-ball swing mastery with Sachin' }
+    zaheer: { delta: { paceBowling: 3 }, note: 'New-ball swing mastery for India & MI with Sachin' },
+    sehwag: { delta: { topOrderBatting: 3 }, note: '2011 World Cup winning India opening pair with Sachin' },
+    yuvraj: { delta: { middleOrderBatting: 2 }, note: '2011 World Cup India championship teammate with Sachin' }
   },
   gilchrist: {
     rohit: { delta: { middleOrderBatting: 3, spinBowling: 2 }, note: '2009 Championship young finisher & hat-trick under Gilchrist' },
-    symonds: { delta: { middleOrderBatting: 4, fieldingQuality: 2 }, note: '2009 Title MVP power under Gilchrist' },
+    symonds: { delta: { middleOrderBatting: 4, fieldingQuality: 2 }, note: '2009 Title & Australia World Cup MVP under Gilchrist' },
     rp_singh: { delta: { paceBowling: 4 }, note: '2009 Purple Cap 23 wickets under Gilchrist' },
     ojha_p: { delta: { spinBowling: 3 }, note: '2009/2010 wicket-taking spin surge under Gilchrist' },
-    marsh_s: { delta: { topOrderBatting: 3 }, note: 'KXIP opening pair chemistry with Gilchrist' }
+    marsh_s: { delta: { topOrderBatting: 3 }, note: 'KXIP opening pair chemistry with Gilchrist' },
+    hayden: { delta: { topOrderBatting: 4 }, note: 'Legendary Australia World Cup opening pair with Gilchrist' }
   },
   ganguly: {
     gayle: { delta: { topOrderBatting: -3 }, note: 'Underutilized early KKR spell before RCB surge' },
     mccullum: { delta: { topOrderBatting: 2 }, note: '2008 explosive opening spark alongside Ganguly' },
-    sharma_i: { delta: { paceBowling: 2 }, note: 'Backed aggressive pace early in IPL' }
+    sharma_i: { delta: { paceBowling: 2 }, note: 'Backed aggressive pace early in IPL' },
+    sachin: { delta: { topOrderBatting: 3 }, note: 'Historic India ODI opening partnership with Ganguly' },
+    sehwag: { delta: { topOrderBatting: 3 }, note: 'Unleashed fearless India opener role under Ganguly' },
+    yuvraj: { delta: { middleOrderBatting: 3, fieldingQuality: 1 }, note: 'India 2002–03 breakout middle-order star under Ganguly' },
+    zaheer: { delta: { paceBowling: 3 }, note: 'India left-arm spearhead backed by Ganguly' },
+    harbhajan: { delta: { spinBowling: 3 }, note: 'India championship off-spinner under Ganguly' }
+  },
+  faf: {
+    kohli: { delta: { topOrderBatting: 4 }, note: '730+ run RCB championship opening partnership under Faf' },
+    siraj: { delta: { paceBowling: 3 }, note: 'Powerplay wicket spearhead under Faf' },
+    maxwell: { delta: { middleOrderBatting: 3, spinBowling: 1 }, note: 'KGF explosive RCB core under Faf' },
+    patidar: { delta: { middleOrderBatting: 3 }, note: 'Spin-crushing #3 backed by Faf' },
+    dk_k: { delta: { lowerOrderBatting: 3 }, note: 'Vintage death finishing peak under Faf' },
+    karthik: { delta: { lowerOrderBatting: 3 }, note: '183 SR RCB finisher surge under Faf' }
+  },
+  buttler: {
+    jaiswal: { delta: { topOrderBatting: 3 }, note: 'Explosive RR opening stand partner with Buttler' },
+    samson: { delta: { topOrderBatting: 2, middleOrderBatting: 2 }, note: 'RR top-order duo alongside Buttler' }
   }
 };
+
+function getPrimaryCategoryDelta(pl, captain) {
+  const sameEra = pl?.era && captain?.era && pl.era === captain.era;
+  const pts = sameEra || (captain?.ratings?.captaincy || 0) >= 88 ? 3 : 2;
+  const pace = pl?.ratings?.paceBowling || 0;
+  const spin = pl?.ratings?.spinBowling || 0;
+  const bat = pl?.ratings?.batting || 0;
+  const bestBowl = Math.max(pace, spin);
+
+  if (pl.role === 'Bowler' || (pl.role === 'All-Rounder' && bestBowl >= bat && bestBowl >= 68)) {
+    return pace >= spin ? { paceBowling: pts } : { spinBowling: pts };
+  }
+  const pos = pl?.battingPosition || 'Middle Order';
+  if (pos === 'Top Order') return { topOrderBatting: pts };
+  if (pos === 'Lower Order') return { lowerOrderBatting: pts };
+  return { middleOrderBatting: pts };
+}
 
 export function evaluateCaptainChemistry(captain, squad = []) {
   const capId = captain?.id;
@@ -232,34 +321,42 @@ export function evaluateCaptainChemistry(captain, squad = []) {
   const deltas = {};
   const effects = [];
 
-  if (rules) {
-    for (const pl of squad) {
-      if (!pl || pl.id === capId) continue;
-      const entry = rules[pl.id];
-      if (!entry) continue;
+  for (const pl of squad) {
+    if (!pl || pl.id === capId) continue;
 
-      const adjustments = [];
-      let deltaTotal = 0;
-      for (const [key, pts] of Object.entries(entry.delta || {})) {
-        if (!pts) continue;
-        deltas[key] = (deltas[key] || 0) + pts;
-        deltaTotal += pts;
-        adjustments.push({
-          key,
-          label: CATEGORY_SHORT_LABEL[key] || key,
-          pts
-        });
-      }
+    let entry = rules ? rules[pl.id] : null;
 
-      if (adjustments.length > 0) {
-        effects.push({
-          playerId: pl.id,
-          playerName: pl.name,
-          deltaTotal,
-          adjustments,
-          note: entry.note
-        });
-      }
+    // Automatic International Teammate chemistry for Overseas countrymen not already mapped in IPL rules
+    if (!entry && captain?.country && captain.country !== 'India' && pl.country === captain.country) {
+      entry = {
+        delta: getPrimaryCategoryDelta(pl, captain),
+        note: `${captain.country} international teammates under ${captain.name}`
+      };
+    }
+
+    if (!entry) continue;
+
+    const adjustments = [];
+    let deltaTotal = 0;
+    for (const [key, pts] of Object.entries(entry.delta || {})) {
+      if (!pts) continue;
+      deltas[key] = (deltas[key] || 0) + pts;
+      deltaTotal += pts;
+      adjustments.push({
+        key,
+        label: CATEGORY_SHORT_LABEL[key] || key,
+        pts
+      });
+    }
+
+    if (adjustments.length > 0) {
+      effects.push({
+        playerId: pl.id,
+        playerName: pl.name,
+        deltaTotal,
+        adjustments,
+        note: entry.note
+      });
     }
   }
 

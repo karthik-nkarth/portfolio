@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.43';
+const APP_VERSION = 'v1.45';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;

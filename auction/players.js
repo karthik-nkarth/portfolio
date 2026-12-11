@@ -354,29 +354,52 @@ function computeBowlingStrikeRate({ matches = 0, wickets = 0, bowlingType = 'Non
 
   if (mats <= 0) return 0;
   // Specialist bowlers average ~3.7 overs/match; all-rounders scale down by bowling workload
-  let estBallsPerMatch = 22.2;
+  let estBallsPerMatch = 22.2; // Specialist bowlers average ~3.7 overs/match; all-rounders scale down by bowling workload
   if (role !== 'Bowler') {
     if (bowlSkill >= 90) estBallsPerMatch = 21.6;
-    else if (bowlSkill >= 80) estBallsPerMatch = 18.0;
-    else if (bowlSkill >= 65) estBallsPerMatch = 13.5;
-    else estBallsPerMatch = 9.0;
+    else if (bowlSkill >= 74) estBallsPerMatch = 18.0;
+    else if (bowlSkill >= 60) estBallsPerMatch = 15.0;
+    else estBallsPerMatch = 10.0;
   }
   return Math.round(clampRating(11.5, 60.0, (estBallsPerMatch * mats) / wkts) * 10) / 10;
 }
 
-function adjustSkillWithBowlingStats(curatedSkill, { economy = 0, bowlingStrikeRate = 0, wickets = 0, role = '' }) {
-  if (curatedSkill <= 0 || wickets < 10 || economy <= 0 || bowlingStrikeRate <= 0) return curatedSkill;
-  if (role !== 'Bowler' && curatedSkill < 72) return curatedSkill;
+function getSuperstarBonus(rawSkill) {
+  if (rawSkill >= 96) return 6;
+  if (rawSkill >= 92) return 4;
+  if (rawSkill >= 88) return 2;
+  return 0;
+}
 
-  const econScore = clampRating(48, 99, Math.round(99 - Math.max(0, economy - 6.85) * 10.0));
-  const bsrScore = clampRating(45, 99, Math.round(99 - Math.max(0, bowlingStrikeRate - 16.0) * 2.4));
-  const statBowlIndex = econScore * 0.52 + bsrScore * 0.48;
+function adjustSkillWithBowlingStats(curatedSkill, { economy = 0, bowlingStrikeRate = 0, wickets = 0, matches = 0, bowlingType = 'None', role = '' }) {
+  if (curatedSkill <= 0 || wickets < 8 || economy <= 0 || bowlingStrikeRate <= 0) return curatedSkill;
+  if (role !== 'Bowler' && curatedSkill < 70) return curatedSkill;
 
-  const statWeight = role === 'Bowler'
-    ? (wickets >= 25 ? 0.30 : 0.20)
-    : (wickets >= 40 ? 0.22 : 0.14);
+  // Pace has ~0.5 higher natural IPL par economy than Spin
+  const econPivot = bowlingType === 'Spin' ? 6.55 : 6.75;
+  const econSlope = bowlingType === 'Spin' ? 9.6 : 8.6;
+  const econScore = clampRating(45, 97, Math.round(97 - Math.max(0, economy - econPivot) * econSlope));
+  const bsrScore = clampRating(42, 97, Math.round(97 - Math.max(0, bowlingStrikeRate - 15.5) * 2.2));
+  const statBase = econScore * 0.50 + bsrScore * 0.50;
 
-  return clampRating(25, 99, Math.round(curatedSkill * (1 - statWeight) + statBowlIndex * statWeight));
+  // Proven career wicket volume + small-sample guard
+  let volAdj = 0;
+  if (wickets >= 150) volAdj = 4;
+  else if (wickets >= 100) volAdj = 3;
+  else if (wickets >= 60) volAdj = 2;
+  else if (wickets >= 35) volAdj = 1;
+
+  if (role === 'Bowler') {
+    if (matches < 25) volAdj -= 3;
+    else if (matches < 38) volAdj -= 2;
+  }
+
+  const superstarBonus = getSuperstarBonus(curatedSkill);
+  const statDriven = statBase + volAdj + superstarBonus;
+
+  // Very low-sample specialists (<20 wkts) still keep mild curated blend; 25+ wkts are 90% stat-driven
+  const statWeight = wickets >= 25 ? 0.90 : 0.65;
+  return clampRating(25, 99, Math.round(curatedSkill * (1 - statWeight) + statDriven * statWeight));
 }
 
 function adjustBattingRatingsWithStats({
@@ -384,12 +407,13 @@ function adjustBattingRatingsWithStats({
   rawTopOrder,
   rawMiddleOrder,
   rawLowerOrder,
+  matches = 0,
   runs = 0,
   strikeRate = 0,
   average = 0,
   role = ''
 }) {
-  if (role === 'Bowler' || rawBatting < 60 || runs < 350 || strikeRate <= 0 || average <= 0) {
+  if (role === 'Bowler' || rawBatting < 62 || runs < 250 || strikeRate <= 0 || average <= 0) {
     return {
       batting: rawBatting,
       topOrder: rawTopOrder,
@@ -398,12 +422,24 @@ function adjustBattingRatingsWithStats({
     };
   }
 
-  const srScore = clampRating(48, 99, Math.round(80 + (strikeRate - 132) * 0.52));
-  const avgScore = clampRating(45, 99, Math.round(82 + (average - 30.0) * 1.15));
-  const statBatIndex = srScore * 0.50 + avgScore * 0.50;
+  const srScore = clampRating(45, 96, Math.round(78 + (strikeRate - 130) * 0.48));
+  const avgScore = clampRating(45, 96, Math.round(80 + (average - 28.0) * 1.05));
+  const statBase = srScore * 0.50 + avgScore * 0.50;
 
-  const statWeight = runs >= 1000 ? 0.22 : 0.15;
-  const batting = clampRating(30, 99, Math.round(rawBatting * (1 - statWeight) + statBatIndex * statWeight));
+  let volAdj = 0;
+  if (runs >= 5000) volAdj = 4;
+  else if (runs >= 3000) volAdj = 3;
+  else if (runs >= 1500) volAdj = 2;
+  else if (runs >= 750) volAdj = 1;
+
+  if (matches < 25) volAdj -= 4;
+  else if (matches < 36) volAdj -= 2;
+
+  const superstarBonus = getSuperstarBonus(rawBatting);
+  const statDriven = statBase + volAdj + superstarBonus;
+  const statWeight = runs >= 900 ? 0.85 : 0.65;
+
+  const batting = clampRating(30, 99, Math.round(rawBatting * (1 - statWeight) + statDriven * statWeight));
   const batDelta = batting - rawBatting;
 
   const shiftZone = (val) => (val >= 52 ? clampRating(30, 99, val + batDelta) : val);
@@ -437,6 +473,7 @@ function expandPlayer(row) {
     rawTopOrder,
     rawMiddleOrder,
     rawLowerOrder,
+    matches,
     runs,
     strikeRate,
     average,
@@ -453,10 +490,10 @@ function expandPlayer(row) {
   });
 
   const paceBowling = bowlingType === 'Pace'
-    ? adjustSkillWithBowlingStats(rawPaceBowling, { economy, bowlingStrikeRate, wickets, role })
+    ? adjustSkillWithBowlingStats(rawPaceBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role })
     : rawPaceBowling;
   const spinBowling = bowlingType === 'Spin'
-    ? adjustSkillWithBowlingStats(rawSpinBowling, { economy, bowlingStrikeRate, wickets, role })
+    ? adjustSkillWithBowlingStats(rawSpinBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role })
     : rawSpinBowling;
 
   let impact = rawImpact;
