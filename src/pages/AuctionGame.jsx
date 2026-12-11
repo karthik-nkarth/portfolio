@@ -4,7 +4,7 @@ import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
-const APP_VERSION = 'v1.42';
+const APP_VERSION = 'v1.43';
 
 let gavelArrayBufferPromise = null;
 let gavelDecodedBuffer = null;
@@ -128,6 +128,20 @@ function getPlayerStatBoxes(player, stats) {
     { label: 'SR', value: st.strikeRate ? Number(st.strikeRate).toFixed(1) : '-' },
     { label: 'AVG', value: st.average ? Number(st.average).toFixed(1) : '-' }
   ];
+}
+
+function getBowlingArmBadge(player, stats) {
+  const { showBowl } = getPlayerStatFlags(player, stats);
+  const style = player?.bowlingStyle || '';
+  if (!showBowl || !style || style === 'None') return null;
+  const isLeft = /left-arm|slow left/i.test(style);
+  const typeTag = player?.bowlingType === 'Pace' ? 'PACE' : player?.bowlingType === 'Spin' ? 'SPIN' : 'BOWL';
+  return {
+    isLeft,
+    label: isLeft ? `🤚 LEFT-ARM ${typeTag}` : `RIGHT-ARM ${typeTag}`,
+    shortLabel: isLeft ? `L-ARM ${typeTag}` : `R-ARM ${typeTag}`,
+    title: style
+  };
 }
 
 function renderPlayerStatGrid(player, stats, extraClass = '') {
@@ -650,6 +664,7 @@ function AuctionGameInner() {
   const [pingMs, setPingMs] = useState(null);
   const [showQuitModal, setShowQuitModal] = useState(false);
   const [quitArmed, setQuitArmed] = useState(false);
+  const [skipArmed, setSkipArmed] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [copied, setCopied] = useState(false);
   const [verdictCopied, setVerdictCopied] = useState(false);
@@ -689,6 +704,7 @@ function AuctionGameInner() {
   const minRttRef = useRef(99999);
   const rttMsRef = useRef(0);
   const guardActiveRef = useRef(false);
+  const skipArmTimerRef = useRef(null);
   const teamSecretRef = useRef(
     (typeof window !== 'undefined' && (localStorage.getItem('ipl_team_secret') || sessionStorage.getItem('ipl_team_secret'))) || ''
   );
@@ -1140,6 +1156,11 @@ function AuctionGameInner() {
     });
     if (playerSwitched || phaseSwitched || lotSwitched) {
       setBidErr('');
+      setSkipArmed(false);
+      if (skipArmTimerRef.current) {
+        clearTimeout(skipArmTimerRef.current);
+        skipArmTimerRef.current = null;
+      }
       if (next.phase !== 'AUCTION' || lotSwitched) clearBidLock();
     }
     setReconnecting(false);
@@ -1810,6 +1831,11 @@ function AuctionGameInner() {
     const actionId = `${me.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const instantStep = state.highestBid === null ? val : Math.max(0, val - state.highestBid);
     setBidErr('');
+    setSkipArmed(false);
+    if (skipArmTimerRef.current) {
+      clearTimeout(skipArmTimerRef.current);
+      skipArmTimerRef.current = null;
+    }
     setOptimisticBid({
       playerId: bidPlayerId,
       teamId: me.id,
@@ -1858,6 +1884,22 @@ function AuctionGameInner() {
     if (!state?.currentPlayer || mutatingRef.current || state.phase !== 'AUCTION') return;
     const me = state.teams.find((t) => t.id === teamId);
     if (!me || state.highestBidderId === me.id || me.skippedCurrent) return;
+
+    if (!skipArmed) {
+      setSkipArmed(true);
+      if (skipArmTimerRef.current) clearTimeout(skipArmTimerRef.current);
+      skipArmTimerRef.current = setTimeout(() => {
+        setSkipArmed(false);
+        skipArmTimerRef.current = null;
+      }, 2500);
+      return;
+    }
+
+    setSkipArmed(false);
+    if (skipArmTimerRef.current) {
+      clearTimeout(skipArmTimerRef.current);
+      skipArmTimerRef.current = null;
+    }
 
     const skipPlayerId = state.currentPlayer.id;
     const actionId = `skip-${me.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -2445,6 +2487,20 @@ function AuctionGameInner() {
                           return parts.join(' • ');
                         })()}
                       </div>
+                      {(() => {
+                        const armBadge = getBowlingArmBadge(p, displayStats);
+                        if (!armBadge) return null;
+                        return (
+                          <div className="ag-hand-pills">
+                            <span
+                              className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`}
+                              title={armBadge.title}
+                            >
+                              {armBadge.label}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {p.scoutSpotlight && (
                         <div className="ag-mob-spotlight">
                           <span>🏆 {p.scoutSpotlight.headlineRecord}</span>
@@ -2529,14 +2585,6 @@ function AuctionGameInner() {
                     </div>
 
                     <div className="ag-auction-actions-meta">
-                      <button
-                        type="button"
-                        className="ag-btn ag-btn-danger-outline ag-skip-btn"
-                        disabled={isPaused || state.phase !== 'AUCTION' || isLeader || isSkipped}
-                        onClick={handleSkip}
-                      >
-                        SKIP ❌
-                      </button>
                       <div className="ag-bid-meta-pills">
                         <span>Bids: <strong style={{ color: '#fbbf24' }}>{bidCount}</strong></span>
                         {me && (
@@ -2548,6 +2596,14 @@ function AuctionGameInner() {
                           </span>
                         )}
                       </div>
+                      <button
+                        type="button"
+                        className={`ag-btn ag-btn-danger-outline ag-skip-btn ${skipArmed ? 'is-armed' : ''}`}
+                        disabled={isPaused || state.phase !== 'AUCTION' || isLeader || isSkipped}
+                        onClick={handleSkip}
+                      >
+                        {skipArmed ? 'CONFIRM SKIP ❌' : 'SKIP'}
+                      </button>
                     </div>
 
                     {bidErr && <div className="ag-error">{bidErr}</div>}
@@ -3146,6 +3202,15 @@ function AuctionGameInner() {
                 <div className="ag-mini-styles">
                   {showBat && <span className="ag-mini-style-chip" style={{ color: '#fde68a' }}>{batLabel}</span>}
                   {bowlLabel && <span className="ag-mini-style-chip" style={{ color: '#7dd3fc' }}>{bowlLabel}</span>}
+                  {(() => {
+                    const armBadge = getBowlingArmBadge(inspectedPlayer, st);
+                    if (!armBadge) return null;
+                    return (
+                      <span className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`}>
+                        {armBadge.shortLabel}
+                      </span>
+                    );
+                  })()}
                 </div>
                 {renderPlayerStatGrid(inspectedPlayer, st, 'ag-mini-stats')}
               </div>
