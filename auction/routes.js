@@ -1,10 +1,10 @@
 import express from 'express';
 import { AUCTION_APP_VERSION } from './version.js';
-import { ALL_PLAYERS } from './players.js';
+import { ALL_PLAYERS, ALL_KNOWN_PLAYERS } from './players.js';
 import { buildPlayerScoutingProfile, createAuctionService, serializeRoom } from './engine.js';
 import { buildFallbackSvg } from './wikipedia.js';
 
-const PLAYER_MAP = new Map(ALL_PLAYERS.map((p) => [p.id, p]));
+const PLAYER_MAP = new Map(ALL_KNOWN_PLAYERS.map((p) => [p.id, p]));
 const CARDS_COLLECTION = 'auction_cards';
 const cardMemoryCache = new Map();
 const CARD_CACHE_TTL_MS = 12 * 60 * 60 * 1000;

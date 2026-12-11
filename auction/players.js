@@ -364,42 +364,58 @@ function computeBowlingStrikeRate({ matches = 0, wickets = 0, bowlingType = 'Non
   return Math.round(clampRating(11.5, 60.0, (estBallsPerMatch * mats) / wkts) * 10) / 10;
 }
 
-function getSuperstarBonus(rawSkill) {
-  if (rawSkill >= 96) return 6;
-  if (rawSkill >= 92) return 4;
-  if (rawSkill >= 88) return 2;
+function getSuperstarBonus(rawSkill, matches = 60) {
+  if (matches < 40) return rawSkill >= 94 ? 1 : 0;
+  if (rawSkill >= 95) return 4;
+  if (rawSkill >= 91) return 3;
+  if (rawSkill >= 87) return 1;
   return 0;
 }
 
 function adjustSkillWithBowlingStats(curatedSkill, { economy = 0, bowlingStrikeRate = 0, wickets = 0, matches = 0, bowlingType = 'None', role = '' }) {
-  if (curatedSkill <= 0 || wickets < 8 || economy <= 0 || bowlingStrikeRate <= 0) return curatedSkill;
-  if (role !== 'Bowler' && curatedSkill < 70) return curatedSkill;
+  if (curatedSkill <= 0) return 0;
+  if (wickets < 8 || economy <= 0 || bowlingStrikeRate <= 0) {
+    if (role === 'Bowler') return Math.min(curatedSkill, 66);
+    return curatedSkill >= 60 ? Math.min(curatedSkill, 58) : curatedSkill;
+  }
 
   // Pace has ~0.5 higher natural IPL par economy than Spin
-  const econPivot = bowlingType === 'Spin' ? 6.55 : 6.75;
+  const econPivot = bowlingType === 'Spin' ? 6.60 : 6.80;
   const econSlope = bowlingType === 'Spin' ? 9.6 : 8.6;
-  const econScore = clampRating(45, 97, Math.round(97 - Math.max(0, economy - econPivot) * econSlope));
-  const bsrScore = clampRating(42, 97, Math.round(97 - Math.max(0, bowlingStrikeRate - 15.5) * 2.2));
+  const econScore = clampRating(36, 97, Math.round(97 - Math.max(0, economy - econPivot) * econSlope));
+  const bsrScore = clampRating(35, 97, Math.round(97 - Math.max(0, bowlingStrikeRate - 15.6) * 2.2));
   const statBase = econScore * 0.50 + bsrScore * 0.50;
 
   // Proven career wicket volume + small-sample guard
   let volAdj = 0;
-  if (wickets >= 150) volAdj = 4;
+  if (wickets >= 180) volAdj = 5;
+  else if (wickets >= 140) volAdj = 4;
   else if (wickets >= 100) volAdj = 3;
-  else if (wickets >= 60) volAdj = 2;
-  else if (wickets >= 35) volAdj = 1;
+  else if (wickets >= 70) volAdj = 2;
+  else if (wickets >= 50) volAdj = 1;
+  else if (wickets >= 35) volAdj = -1;
+  else if (wickets >= 20) volAdj = -4;
+  else volAdj = -7;
 
-  if (role === 'Bowler') {
-    if (matches < 25) volAdj -= 3;
-    else if (matches < 38) volAdj -= 2;
-  }
+  if (matches < 20) volAdj -= 6;
+  else if (matches < 28) volAdj -= 4;
+  else if (matches < 38) volAdj -= 2;
 
-  const superstarBonus = getSuperstarBonus(curatedSkill);
+  const superstarBonus = getSuperstarBonus(curatedSkill, matches);
   const statDriven = statBase + volAdj + superstarBonus;
+  const statWeight = 0.90;
+  let adjusted = clampRating(25, 99, Math.round(curatedSkill * (1 - statWeight) + statDriven * statWeight));
 
-  // Very low-sample specialists (<20 wkts) still keep mild curated blend; 25+ wkts are 90% stat-driven
-  const statWeight = wickets >= 25 ? 0.90 : 0.65;
-  return clampRating(25, 99, Math.round(curatedSkill * (1 - statWeight) + statDriven * statWeight));
+  // Prevent part-timers with lucky small bowling samples from surging above their role
+  if (role !== 'Bowler' && curatedSkill < 68 && wickets < 35) {
+    adjusted = Math.min(adjusted, curatedSkill + 3);
+  }
+  // Small-sample ceiling so sub-35 match bowlers cannot sit in elite 90+ tier
+  if (matches < 20 || wickets < 20) adjusted = Math.min(adjusted, 79);
+  else if (matches < 25 || wickets < 25) adjusted = Math.min(adjusted, 82);
+  else if (matches < 35 && wickets < 50) adjusted = Math.min(adjusted, 88);
+
+  return adjusted;
 }
 
 function adjustBattingRatingsWithStats({
@@ -413,7 +429,7 @@ function adjustBattingRatingsWithStats({
   average = 0,
   role = ''
 }) {
-  if (role === 'Bowler' || rawBatting < 62 || runs < 250 || strikeRate <= 0 || average <= 0) {
+  if (role === 'Bowler' || rawBatting < 55) {
     return {
       batting: rawBatting,
       topOrder: rawTopOrder,
@@ -422,27 +438,51 @@ function adjustBattingRatingsWithStats({
     };
   }
 
-  const srScore = clampRating(45, 96, Math.round(78 + (strikeRate - 130) * 0.48));
-  const avgScore = clampRating(45, 96, Math.round(80 + (average - 28.0) * 1.05));
+  if (matches <= 0 || runs < 150 || strikeRate <= 0 || average <= 0) {
+    const capped = Math.min(rawBatting, 62);
+    const delta = capped - rawBatting;
+    const shiftDown = (val) => (val >= 52 ? clampRating(25, 99, val + delta) : val);
+    return {
+      batting: capped,
+      topOrder: shiftDown(rawTopOrder),
+      middleOrder: shiftDown(rawMiddleOrder),
+      lowerOrder: shiftDown(rawLowerOrder)
+    };
+  }
+
+  const srScore = clampRating(36, 96, Math.round(78 + (strikeRate - 130) * 0.48));
+  const avgScore = clampRating(36, 96, Math.round(80 + (average - 28.0) * 1.05));
   const statBase = srScore * 0.50 + avgScore * 0.50;
 
   let volAdj = 0;
-  if (runs >= 5000) volAdj = 4;
-  else if (runs >= 3000) volAdj = 3;
-  else if (runs >= 1500) volAdj = 2;
-  else if (runs >= 750) volAdj = 1;
+  if (runs >= 5000) volAdj = 5;
+  else if (runs >= 3200) volAdj = 4;
+  else if (runs >= 2000) volAdj = 3;
+  else if (runs >= 1350) volAdj = 1;
+  else if (runs >= 900) volAdj = -1;
+  else if (runs >= 500) volAdj = -4;
+  else volAdj = -7;
 
-  if (matches < 25) volAdj -= 4;
+  if (matches < 20) volAdj -= 6;
+  else if (matches < 28) volAdj -= 4;
   else if (matches < 36) volAdj -= 2;
 
-  const superstarBonus = getSuperstarBonus(rawBatting);
+  const superstarBonus = getSuperstarBonus(rawBatting, matches);
   const statDriven = statBase + volAdj + superstarBonus;
-  const statWeight = runs >= 900 ? 0.85 : 0.65;
+  const statWeight = 0.90;
 
-  const batting = clampRating(30, 99, Math.round(rawBatting * (1 - statWeight) + statDriven * statWeight));
+  let batting = clampRating(30, 99, Math.round(rawBatting * (1 - statWeight) + statDriven * statWeight));
+  // Guard tail/bowling all-rounders with very low runs/match (not-out avg bias) against fake boosts
+  if (rawBatting < 65 || runs / Math.max(1, matches) < 12) {
+    batting = Math.min(batting, rawBatting);
+  }
+  // Small-sample ceiling so 15-34 match players do not match proven legends
+  if (matches < 20) batting = Math.min(batting, 80);
+  else if (matches < 25) batting = Math.min(batting, 86);
+  else if (matches < 35 && runs < 1200) batting = Math.min(batting, 88);
+
   const batDelta = batting - rawBatting;
-
-  const shiftZone = (val) => (val >= 52 ? clampRating(30, 99, val + batDelta) : val);
+  const shiftZone = (val) => (val >= 52 ? clampRating(25, 99, val + batDelta) : val);
   return {
     batting,
     topOrder: shiftZone(rawTopOrder),
@@ -496,21 +536,11 @@ function expandPlayer(row) {
     ? adjustSkillWithBowlingStats(rawSpinBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role })
     : rawSpinBowling;
 
-  let impact = rawImpact;
-  if (role === 'Bowler' && wickets >= 20 && bowlingStrikeRate > 0) {
-    const bsrEdge = bowlingStrikeRate <= 17.5 ? 2 : bowlingStrikeRate <= 19.8 ? 1 : bowlingStrikeRate >= 29.0 ? -2 : 0;
-    const econEdge = economy > 0 && economy <= 7.5 ? 1 : economy >= 9.3 ? -1 : 0;
-    impact = clampRating(40, 99, rawImpact + bsrEdge + econEdge);
-  } else if (role !== 'Bowler' && runs >= 800 && average > 0 && strikeRate > 0) {
-    const batComboEdge = average >= 38 && strikeRate >= 145 ? 1 : (average < 25 && strikeRate < 130 ? -1 : 0);
-    impact = clampRating(40, 99, rawImpact + batComboEdge);
-  }
-
+  const bowlSkill = Math.max(paceBowling, spinBowling);
   let primarySkill = batting;
   if (role === 'Bowler') {
-    primarySkill = Math.max(paceBowling, spinBowling);
+    primarySkill = bowlSkill;
   } else if (role === 'All-Rounder') {
-    const bowlSkill = Math.max(paceBowling, spinBowling);
     const maxSkill = Math.max(batting, bowlSkill);
     const minSkill = Math.min(batting, bowlSkill);
     primarySkill = Math.round(Math.max(maxSkill * 0.94, maxSkill * 0.68 + minSkill * 0.32));
@@ -518,10 +548,49 @@ function expandPlayer(row) {
     primarySkill = Math.round(batting * 0.78 + wicketkeeping * 0.22);
   }
 
-  const overall = Math.min(
+  // Anchor impact to stat-calibrated skill + small proven clutch edge so weak stats cannot mask high OVR
+  let rawBaseline = rawBatting;
+  if (role === 'Bowler') rawBaseline = rawBowlSkill;
+  else if (role === 'All-Rounder') {
+    const rawMax = Math.max(rawBatting, rawBowlSkill);
+    const rawMin = Math.min(rawBatting, rawBowlSkill);
+    rawBaseline = Math.round(Math.max(rawMax * 0.94, rawMax * 0.68 + rawMin * 0.32));
+  } else if (role === 'Wicketkeeper') {
+    rawBaseline = Math.round(rawBatting * 0.84 + wicketkeeping * 0.16);
+  }
+  const hasProvenSample = matches >= 35 && (
+    role === 'Bowler' ? wickets >= 40
+      : role === 'All-Rounder' ? (runs >= 700 || wickets >= 35)
+        : runs >= 900
+  );
+  const rawClutchDelta = clampRating(-3, 4, rawImpact - rawBaseline);
+  const clutchEdge = hasProvenSample ? rawClutchDelta : Math.min(1, rawClutchDelta);
+
+  let statImpactEdge = 0;
+  if (role === 'Bowler' && wickets >= 20 && bowlingStrikeRate > 0) {
+    if (bowlingStrikeRate <= 17.5 && economy <= 8.5) statImpactEdge += 2;
+    else if (bowlingStrikeRate <= 19.8 && economy <= 8.8) statImpactEdge += 1;
+    else if (bowlingStrikeRate >= 28.0 || economy >= 9.3) statImpactEdge -= 2;
+  } else if (role === 'All-Rounder') {
+    const genuineDualThreat = runs >= 900 && average >= 22 && wickets >= 50 && economy <= 9.2 && bowlingStrikeRate <= 29;
+    if (genuineDualThreat) statImpactEdge += 3;
+    else if (wickets < 20 && runs < 600) statImpactEdge -= 2;
+  } else if (role !== 'Bowler' && runs >= 800 && average > 0 && strikeRate > 0) {
+    if (average >= 38 && strikeRate >= 145) statImpactEdge += 2;
+    else if (average < 25 && strikeRate < 130) statImpactEdge -= 2;
+  }
+
+  let impact = clampRating(35, 99, Math.round(primarySkill + clutchEdge + statImpactEdge));
+  if (matches < 20) impact = Math.min(impact, 80);
+  else if (matches < 25) impact = Math.min(impact, 86);
+
+  let overall = Math.min(
     99,
     Math.round(primarySkill * 0.65 + impact * 0.23 + fielding * 0.07 + captaincy * 0.05)
   );
+  if (matches < 20) overall = Math.min(overall, 80);
+  else if (matches < 25) overall = Math.min(overall, 86);
+  else if (matches < 35 && runs < 1200 && wickets < 50) overall = Math.min(overall, 89);
 
   const basePrice = computeBasePrice(overall);
 
@@ -556,9 +625,21 @@ function expandPlayer(row) {
   };
 }
 
-const EXPANDED_POOL = [...RAW_PLAYERS, ...EXTRA_INDIAN_PLAYERS]
-  .filter((row) => row[10] !== 'SkipPlaceholder' && Number(row[11] || 0) >= 15)
-  .map(expandPlayer);
+const EXPANDED_POOL = (() => {
+  const seenIds = new Set();
+  const seenNames = new Set();
+  const out = [];
+  for (const row of [...RAW_PLAYERS, ...EXTRA_INDIAN_PLAYERS]) {
+    if (row[10] === 'SkipPlaceholder' || Number(row[11] || 0) < 15) continue;
+    const idKey = String(row[0] || '');
+    const nameKey = String(row[1] || '').trim().toLowerCase();
+    if (!idKey || seenIds.has(idKey) || seenNames.has(nameKey)) continue;
+    seenIds.add(idKey);
+    seenNames.add(nameKey);
+    out.push(expandPlayer(row));
+  }
+  return out;
+})();
 
 // Curate balanced 160-player prime pool (104 Indian + 56 Overseas)
 const CURATED_INDIAN = EXPANDED_POOL

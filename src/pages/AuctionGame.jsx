@@ -1057,13 +1057,22 @@ function AuctionGameInner() {
 
   async function prefetchCardToRam(playerId) {
     if (!playerId) return null;
-    if (cardStashRef.current.has(playerId) && cardImgMap[playerId]) {
-      return cardStashRef.current.get(playerId);
+    const cached = cardStashRef.current.get(playerId);
+    if (cached) {
+      if (cached.__failedAt) {
+        if (Date.now() - cached.__failedAt < 60000) return null;
+      } else {
+        return cached;
+      }
     }
     if (cardFetchInFlightRef.current.has(playerId)) return null;
     cardFetchInFlightRef.current.add(playerId);
     try {
-      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=7`);
+      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=8`);
+      if (!res.ok) {
+        cardStashRef.current.set(playerId, { __failedAt: Date.now() });
+        return null;
+      }
       const data = await res.json().catch(() => null);
       if (data?.ok && data.card) {
         cardStashRef.current.set(playerId, data.card);
@@ -1075,7 +1084,9 @@ function AuctionGameInner() {
         }
         return data.card;
       }
+      cardStashRef.current.set(playerId, { __failedAt: Date.now() });
     } catch {
+      cardStashRef.current.set(playerId, { __failedAt: Date.now() });
     } finally {
       cardFetchInFlightRef.current.delete(playerId);
     }
@@ -2548,7 +2559,7 @@ function AuctionGameInner() {
 
                   <div className="ag-centerpiece">
                     <div className="ag-portrait">
-                      <img key={p.id} decoding="async" fetchPriority="high" src={cardImgMap[p.id] || `/api/auction/player-image/${encodeURIComponent(p.id)}?v=7`} alt={p.name} />
+                      <img key={p.id} decoding="async" fetchPriority="high" src={cardImgMap[p.id] || `/api/auction/player-image/${encodeURIComponent(p.id)}?v=8`} alt={p.name} />
                     </div>
                     <div className="ag-player-meta">
                       <h2 className="ag-player-name">{p.name}</h2>
@@ -3017,7 +3028,7 @@ function AuctionGameInner() {
                   >
                     <img
                       className="ag-award-thumb"
-                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=6`}
+                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=8`}
                       alt={aw.player.name}
                     />
                     <div style={{ minWidth: 0, textAlign: 'left' }}>
@@ -3269,7 +3280,7 @@ function AuctionGameInner() {
                 <div className="ag-spotlight" />
                 <div className="ag-mini-hero">
                   <div className="ag-mini-portrait">
-                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=6`} alt={inspectedPlayer.name} />
+                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=8`} alt={inspectedPlayer.name} />
                   </div>
                   <div className="ag-mini-info">
                     <h2 className="ag-mini-name">{inspectedPlayer.name}</h2>

@@ -6,7 +6,7 @@ import { promisify } from 'util';
 import dotenv from 'dotenv';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { ALL_PLAYERS } from './players.js';
+import { ALL_PLAYERS, ALL_KNOWN_PLAYERS } from './players.js';
 import { buildPlayerScoutingProfile } from './engine.js';
 import { fetchPlayerFromWikipedia } from './wikipedia.js';
 import { fetchCricinfoStats } from './cricinfo.js';
@@ -104,8 +104,8 @@ with open(r"${outPath.replace(/\\/g, '\\\\')}", "w", encoding="utf-8") as f:
 async function main() {
   const db = initDb();
   const list = TARGET_IDS.size > 0
-    ? ALL_PLAYERS.filter((p) => TARGET_IDS.has(p.id))
-    : ALL_PLAYERS;
+    ? ALL_KNOWN_PLAYERS.filter((p) => TARGET_IDS.has(p.id))
+    : ALL_KNOWN_PLAYERS;
 
   console.log(`Syncing ${list.length} cards (refreshStats=${REFRESH_STATS})...`);
 
@@ -181,6 +181,7 @@ async function main() {
   await db.collection(META_COLLECTION).doc('summary').set({
     version: Date.now(),
     totalCards: ALL_PLAYERS.length,
+    knownCards: ALL_KNOWN_PLAYERS.length,
     syncedCount: hydrated.length,
     withPhotos,
     totalBytes,
