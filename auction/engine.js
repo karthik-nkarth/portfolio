@@ -1062,7 +1062,10 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     fieldingQuality: applyChem('fieldingQuality', fieldingQuality)
   };
 
-  const totalScore = Object.values(scores).reduce((sum, val) => sum + val, 0);
+  const rawTotalScore = Object.values(scores).reduce((sum, val) => sum + val, 0);
+  const capableBowlersCount = bowlFit.capableCount;
+  const penaltyPts = capableBowlersCount < 5 ? -100 : 0;
+  const totalScore = Math.max(0, rawTotalScore + penaltyPts);
   const averageScore = Number((totalScore / 11).toFixed(1));
   const avgOverall = Math.round(squad.reduce((sum, p) => sum + p.ratings.overall, 0) / squad.length);
 
@@ -1238,7 +1241,15 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     if (balChem !== 0) {
       balRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(balChem), detail: chemEffectsFor('overallBalance').join(', ') });
     }
+    if (penaltyPts < 0) {
+      balRows.push({
+        label: 'Incomplete 5-Bowler Attack Penalty',
+        value: `${penaltyPts}`,
+        detail: `Only ${capableBowlersCount}/5 qualifying bowlers (Main Bowlers + Bowling All-Rounders) - team cannot complete 20 overs cleanly`
+      });
+    }
     const balIssues = [];
+    if (penaltyPts < 0) balIssues.push(`-100 pts penalty (only ${capableBowlersCount}/5 capable bowlers)`);
     if (bowlFit.partTimerOvers > 0) balIssues.push(`${bowlFit.partTimerOvers} overs left to weak part-timers`);
     if (crowdingTax > 0) balIssues.push(`too many natural openers (${batFit.naturalTopCount} Top)`);
     if (missingZonePenalty > 0) balIssues.push('missing natural Mid or Lower specialist');
@@ -1478,9 +1489,11 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     scores,
     scoreBreakdowns,
     captainEffects: chem.effects,
+    capableBowlersCount,
+    penaltyPts,
     totalScore,
     averageScore,
-    verdict: `Strengths: ${entries[0][0]} (${entries[0][1]}) & ${entries[1][0]} (${entries[1][1]}). Watch out: ${entries[entries.length - 1][0]} (${entries[entries.length - 1][1]}).`
+    verdict: `${penaltyPts < 0 ? `Penalty: ${penaltyPts} pts (only ${capableBowlersCount}/5 bowlers to complete 20 overs). ` : ''}Strengths: ${entries[0][0]} (${entries[0][1]}) & ${entries[1][0]} (${entries[1][1]}). Watch out: ${entries[entries.length - 1][0]} (${entries[entries.length - 1][1]}).`
   };
 }
 

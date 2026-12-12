@@ -982,6 +982,9 @@
 .ag-pill-disq { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.55); }
 .ag-pill-arm-left { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.5); }
 .ag-pill-arm-right { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); }
+.ag-pill-spin-wrist { background: rgba(20, 184, 166, 0.18); color: #5eead4; border: 1px solid rgba(20, 184, 166, 0.45); }
+.ag-pill-spin-finger { background: rgba(245, 158, 11, 0.18); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }
+.ag-pill-spin-both { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
 .ag-hand-pills { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
 
 .ag-centerpiece { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; margin: 2px 0 clamp(8px, 1.4dvh, 14px); }

@@ -1,1 +1,1 @@
-export const AUCTION_APP_VERSION = 'v1.50';
+export const AUCTION_APP_VERSION = 'v1.52';

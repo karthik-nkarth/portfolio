@@ -134,11 +134,19 @@ function getBowlingArmBadge(player, stats) {
   const style = player?.bowlingStyle || '';
   if (!showBowl || !style || style === 'None') return null;
   const isLeft = /left-arm|slow left/i.test(style);
+  const isWrist = player?.bowlingType === 'Spin' && /legbreak|wrist|mystery|googly/i.test(style);
+  const isFinger = player?.bowlingType === 'Spin' && /offbreak|orthodox/i.test(style);
+  const spinSub = player?.bowlingType === 'Spin'
+    ? (isWrist && isFinger ? 'WRIST & FINGER' : isWrist ? 'WRIST SPIN' : isFinger ? 'FINGER SPIN' : null)
+    : null;
+  const spinSubClass = isWrist && isFinger ? 'ag-pill-spin-both' : isWrist ? 'ag-pill-spin-wrist' : 'ag-pill-spin-finger';
   const typeTag = player?.bowlingType === 'Pace' ? 'PACE' : player?.bowlingType === 'Spin' ? 'SPIN' : 'BOWL';
   return {
     isLeft,
     label: isLeft ? `🤚 LEFT-ARM ${typeTag}` : `RIGHT-ARM ${typeTag}`,
     shortLabel: isLeft ? `L-ARM ${typeTag}` : `R-ARM ${typeTag}`,
+    spinSub,
+    spinSubClass,
     title: style
   };
 }
@@ -2685,6 +2693,14 @@ function AuctionGameInner() {
                             >
                               {armBadge.label}
                             </span>
+                            {armBadge.spinSub && (
+                              <span
+                                className={`ag-pill ${armBadge.spinSubClass}`}
+                                title={armBadge.title}
+                              >
+                                {armBadge.spinSub}
+                              </span>
+                            )}
                           </div>
                         );
                       })()}
@@ -3184,6 +3200,15 @@ function AuctionGameInner() {
                           <strong style={{ fontSize: '1.18rem', color: t.color }}>{t.teamName}</strong>
                           {t.isWinner && <span className="ag-pill ag-pill-era" style={{ marginLeft: 8 }}>CHAMPION</span>}
                           {t.disqualified && <span className="ag-pill ag-pill-disq" style={{ marginLeft: 8 }}>DISQUALIFIED</span>}
+                          {!t.disqualified && (t.penaltyPts || 0) < 0 && (
+                            <span
+                              className="ag-pill ag-pill-disq"
+                              style={{ marginLeft: 8 }}
+                              title="Fewer than 5 qualifying bowlers (Main Bowlers + Bowling All-Rounders)"
+                            >
+                              {t.penaltyPts} PTS (&lt;5 BOWLERS: {t.capableBowlersCount ?? 0}/5)
+                            </span>
+                          )}
                           <div className="ag-muted-xs" style={{ marginTop: 4 }}>
                             Squad: {t.squadCount}/12 • OS: {t.overseasCount}/4 • Purse Left: {formatINR(t.remainingPurse)}
                             {squadList.length > 0 ? ` • LHB ${lr.lhb}/RHB ${lr.rhb} • L-Arm ${lr.lArm}/R-Arm ${lr.rArm}` : ''}
@@ -3194,6 +3219,11 @@ function AuctionGameInner() {
                             {t.totalScore} / {maxScore}
                           </div>
                           <div className="ag-muted-xs">Avg {t.averageScore} / 100</div>
+                          {!t.disqualified && (t.penaltyPts || 0) < 0 && (
+                            <div className="ag-muted-xs" style={{ color: '#f87171', fontWeight: 700 }}>
+                              Includes {t.penaltyPts} pts (&lt;5 bowlers)
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -3476,9 +3506,16 @@ function AuctionGameInner() {
                     const armBadge = getBowlingArmBadge(inspectedPlayer, st);
                     if (!armBadge) return null;
                     return (
-                      <span className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`}>
-                        {armBadge.shortLabel}
-                      </span>
+                      <>
+                        <span className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`}>
+                          {armBadge.shortLabel}
+                        </span>
+                        {armBadge.spinSub && (
+                          <span className={`ag-pill ${armBadge.spinSubClass}`}>
+                            {armBadge.spinSub}
+                          </span>
+                        )}
+                      </>
                     );
                   })()}
                 </div>
