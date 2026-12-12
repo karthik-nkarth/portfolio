@@ -129,10 +129,11 @@ function needsVersionSyncCheck(room, teamId, reportedVer) {
 }
 
 function getPausedErrorMessage(room) {
-  if (room?.pauseInfo?.reason === 'VERSION_UPDATE') {
+  const isVersionUpdate = room?.pauseInfo?.reason === 'VERSION_UPDATE';
+  if (isVersionUpdate) {
     const names = (room.pauseInfo.outdatedNames || []).join(', ');
     return names
-      ? `Game paused for update — waiting for ${names} to refresh.`
+      ? `Game paused for update - waiting for ${names} to refresh.`
       : 'Game paused while players refresh to the latest update.';
   }
   return 'Auction is currently paused by the host.';
@@ -557,6 +558,10 @@ function assignBattingSlots(battingContributors) {
   const lowSRAdj = Math.round(clamp(-7, 6, (lowAvgSR - 142) * 0.20)) + lowBatAvgAdj;
 
   return {
+    topSlots,
+    midSlots,
+    lowSlots,
+    lowEvalPool,
     topRatings: topSlots.map((p) => effScore(p, 'Top Order')),
     midRatings: midSlots.map((p) => effScore(p, 'Middle Order')),
     lowRatings: lowSlots.map((p) => effScore(p, 'Lower Order')),
@@ -816,6 +821,10 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   return {
     paceBowling,
     spinBowling,
+    pacers,
+    spinners,
+    nonQualifyingPace: paceContributors.filter((p) => p.bowlingType === 'Pace' && !qualifiesPace(p)),
+    nonQualifyingSpin: spinContributors.filter((p) => p.bowlingType === 'Spin' && !qualifiesSpin(p)),
     pacersCount: pacers.length,
     spinnersCount: spinners.length,
     capableCount,
@@ -826,6 +835,24 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
     deathPacersCount,
     paceHasLR,
     spinHasLR,
+    rawPaceBase,
+    rawSpinBase,
+    ppAdjustment,
+    deathAdjustment,
+    paceArmBonus,
+    spinArmBonus,
+    paceEconAdj,
+    paceBsrAdj,
+    spinEconAdj,
+    spinBsrAdj,
+    paceShortagePenalty,
+    paceOversDeficitPenalty,
+    leadSpinControl,
+    hasWristOrMystery,
+    hasFingerOrOrtho,
+    spinStyleBonus,
+    spinQuotaBonus,
+    spinOversPenalty,
     tooMuchPace,
     tooMuchSpin,
     avgPaceEcon: Math.round(avgPaceEcon * 100) / 100,
@@ -839,7 +866,8 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   };
 }
 
-export function scoreSingleTeam(team) {
+export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
+  const includeBreakdowns = options?.includeBreakdowns !== false;
   const squad = (team.squad || []).map(hydrateSquadEntry).filter(Boolean);
   if (team.quit || squad.length < MAX_SQUAD_SIZE) {
     return {
@@ -858,11 +886,12 @@ export function scoreSingleTeam(team) {
         paceBowling: 0, spinBowling: 0, lrCombination: 0,
         overallBalance: 0, captaincy: 0, wicketkeeping: 0, impactPlayer: 0, fieldingQuality: 0
       },
+      scoreBreakdowns: null,
       totalScore: 0,
       averageScore: 0,
       verdict: team.quit
-        ? 'QUIT — Left the auction early.'
-        : `DISQUALIFIED — Incomplete squad (${squad.length}/${MAX_SQUAD_SIZE} players drafted; full 12 required).`
+        ? 'QUIT - Left the auction early.'
+        : `DISQUALIFIED - Incomplete squad (${squad.length}/${MAX_SQUAD_SIZE} players drafted; full 12 required).`
     };
   }
 
@@ -1037,23 +1066,399 @@ export function scoreSingleTeam(team) {
   const averageScore = Number((totalScore / 11).toFixed(1));
   const avgOverall = Math.round(squad.reduce((sum, p) => sum + p.ratings.overall, 0) / squad.length);
 
-  const findBestInSquad = (metricKey) => {
-    let best = squad[0] || null;
-    for (const pl of squad) {
-      if ((pl.ratings?.[metricKey] || 0) > (best?.ratings?.[metricKey] || 0)) best = pl;
-    }
-    return best;
-  };
-  const bestCaptainOpt = findBestInSquad('captaincy');
-  const bestKeeperOpt = findBestInSquad('wicketkeeping');
-  const bestImpactOpt = findBestInSquad('impact');
-
   const entries = [
     ['Top Order', scores.topOrderBatting], ['Middle Order', scores.middleOrderBatting], ['Lower Order', scores.lowerOrderBatting],
     ['Pace Attack', scores.paceBowling], ['Spin Attack', scores.spinBowling],
     ['L/R Combo', scores.lrCombination], ['Balance', scores.overallBalance], ['Captaincy', scores.captaincy],
     ['Wicketkeeping', scores.wicketkeeping], ['Impact Sub', scores.impactPlayer], ['Fielding', scores.fieldingQuality]
   ].sort((a, b) => b[1] - a[1]);
+
+  let scoreBreakdowns = null;
+  if (includeBreakdowns) {
+    const signedPts = (n) => {
+      const v = Number(n || 0);
+      return v > 0 ? `+${v}` : `${v}`;
+    };
+    const chemFor = (key) => (chem.deltas[key] || 0);
+    const chemEffectsFor = (key) =>
+      (chem.effects || [])
+        .map((ef) => {
+          const hit = ef.adjustments.find((a) => a.key === key);
+          return hit ? `${ef.playerName} (${hit.pts >= 0 ? '+' : ''}${hit.pts})` : null;
+        })
+        .filter(Boolean);
+
+    const buildBatZoneBreakdown = (key, label, zoneName, slots, ratings, srAdj, synergy, avgSR, avgBatAvg, naturalCnt, missOrCrowdPenalty, missOrCrowdLabel) => {
+      const basePts = weightedTopN(ratings, [0.4, 0.32, 0.28]);
+      const chemDelta = chemFor(key);
+      const chemList = chemEffectsFor(key);
+      const forced = slots.filter((s) => s.battingPosition !== zoneName);
+      const namesList = slots.map((s, i) => `${s.name} (${ratings[i] ?? 0}${s.battingPosition !== zoneName ? ', out-of-pos' : ''})`).join(', ');
+      const rows = [
+        { label: 'Top 3 Slotted Unit (40% / 32% / 28%)', value: `${basePts}`, detail: namesList || 'No qualified batters slotted' },
+        { label: 'Tempo & Average (SR + AVG)', value: signedPts(srAdj), detail: `Unit Avg ${avgSR || '-'} SR, ${avgBatAvg || '-'} AVG` }
+      ];
+      if (synergy !== null) {
+        rows.push({
+          label: zoneName === 'Top Order' ? 'Top-Order LHB/RHB Combo' : 'Mid/Lower LHB/RHB Combo',
+          value: signedPts(synergy),
+          detail: synergy > 0 ? 'Both LHB and RHB present' : 'Single batting hand only (misses +3)'
+        });
+      }
+      if (missOrCrowdPenalty !== 0) {
+        rows.push({ label: missOrCrowdLabel, value: `-${Math.abs(missOrCrowdPenalty)}`, detail: `Natural ${zoneName} batters in XII: ${naturalCnt}` });
+      }
+      if (chemDelta !== 0) {
+        rows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(chemDelta), detail: chemList.join(', ') });
+      }
+      let summary = `Scored ${scores[key]}/100 from ${namesList || 'no batters'}, averaging ${avgSR || '-'} SR and ${avgBatAvg || '-'} AVG.`;
+      let tip = '';
+      if (forced.length > 0) {
+        tip = `${forced.map((x) => `${x.name} (${x.battingPosition})`).join(', ')} had to fill out-of-position here (fit penalty applied). Dedicated ${zoneName} specialists lift this sharply.`;
+      } else if (synergy === 0 && (zoneName === 'Top Order' || zoneName === 'Middle Order')) {
+        tip = `Adding a ${batFit.lhbCount <= batFit.rhbCount ? 'left-handed' : 'right-handed'} batter in this zone adds +3 L/R synergy points.`;
+      } else if (scores[key] >= 90) {
+        tip = `Elite ${label} unit with strong natural positional fit, tempo, and average.`;
+      } else {
+        tip = `Higher career average and strike rate ${zoneName.toLowerCase()} batters directly boost the weighted unit score.`;
+      }
+      return { summary, rows, tip };
+    };
+
+    // Pace breakdown
+    const paceBaseWeighted = Math.round(bowlFit.rawPaceBase * 0.82);
+    const paceChem = chemFor('paceBowling');
+    const paceListStr = bowlFit.pacers.map((p) => `${p.name} (${p.ratings.paceBowling}, ${Number(p.stats.economy || 0).toFixed(2)} Econ, ${getBowlingStrikeRate(p)} B.SR)`).join(', ');
+    const paceRows = bowlFit.pacers.length === 0
+      ? [{ label: 'Qualifying Pacers', value: '0', detail: 'No frontline pacers (>=65 Bowler or >=60 Pace All-Rounder) drafted' }]
+      : [
+          { label: 'Top 3 Pacers Base (45% / 33% / 22% x 0.82)', value: `${paceBaseWeighted}`, detail: paceListStr },
+          { label: 'Powerplay Specialists', value: signedPts(bowlFit.ppAdjustment), detail: `${bowlFit.ppPacersCount} Powerplay pacer${bowlFit.ppPacersCount === 1 ? '' : 's'} (2+ gives +5, 0 gives -8)` },
+          { label: 'Death-Overs Specialists', value: signedPts(bowlFit.deathAdjustment), detail: `${bowlFit.deathPacersCount} Death pacer${bowlFit.deathPacersCount === 1 ? '' : 's'} (2+ gives +6, 0 gives -9)` },
+          { label: 'Left/Right-Arm Pace Combo', value: signedPts(bowlFit.paceArmBonus), detail: bowlFit.paceHasLR ? 'Left-arm + Right-arm pacers present (+5)' : 'Single-arm pace attack only (misses +5)' },
+          { label: 'Avg Pace Economy', value: signedPts(bowlFit.paceEconAdj), detail: `${bowlFit.avgPaceEcon} avg economy (<=7.40 +4, <=7.85 +2, >8.35 penalty)` },
+          { label: 'Avg Pace Strike Rate', value: signedPts(bowlFit.paceBsrAdj), detail: `${bowlFit.avgPaceStrikeRate || '-'} avg B.SR (<=17.8 +5, <=19.6 +3, <=22.0 +1)` }
+        ];
+    if (bowlFit.paceShortagePenalty + bowlFit.paceOversDeficitPenalty !== 0) {
+      paceRows.push({
+        label: 'Pacer Shortage / Over Deficit',
+        value: `${bowlFit.paceShortagePenalty + bowlFit.paceOversDeficitPenalty}`,
+        detail: `${bowlFit.pacersCount} qualifying pacer(s)`
+      });
+    }
+    if (paceChem !== 0) {
+      paceRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(paceChem), detail: chemEffectsFor('paceBowling').join(', ') });
+    }
+    const paceNonQNote = bowlFit.nonQualifyingPace.length > 0
+      ? `${bowlFit.nonQualifyingPace.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} fell below the 60 pace all-rounder cutoff and did not count. `
+      : '';
+    const paceTipParts = [];
+    if (bowlFit.ppPacersCount < 2) paceTipParts.push('more Powerplay strike bowlers');
+    if (bowlFit.deathPacersCount < 2) paceTipParts.push('specialist Death yorker bowlers');
+    if (!bowlFit.paceHasLR) paceTipParts.push('a Left-Arm pacer (+5 bonus)');
+    if (bowlFit.pacersCount > 3) paceTipParts.push('note: only your top 3 pacers form the base (extra pacers only affect averages)');
+    const paceBreakdown = {
+      summary: bowlFit.pacersCount === 0
+        ? 'No qualifying pacers in your Playing XII.'
+        : `Scored ${scores.paceBowling}/100 across ${bowlFit.pacersCount} qualifying pacer${bowlFit.pacersCount > 1 ? 's' : ''} (${bowlFit.avgPaceEcon} Econ, ${bowlFit.avgPaceStrikeRate || '-'} B.SR).`,
+      rows: paceRows,
+      tip: `${paceNonQNote}${paceTipParts.length > 0 ? `To push Pace higher: target ${paceTipParts.join(', ')}.` : 'Well-rounded Powerplay, Death, and L/R pace unit.'}`.trim()
+    };
+
+    // Spin breakdown
+    const spinBaseWeighted = Math.round(bowlFit.rawSpinBase * 0.84);
+    const spinChem = chemFor('spinBowling');
+    const spinListStr = bowlFit.spinners.map((p) => `${p.name} (${p.ratings.spinBowling}, ${Number(p.stats.economy || 0).toFixed(2)} Econ, ${getBowlingStrikeRate(p)} B.SR)`).join(', ');
+    const styleDetail = bowlFit.hasWristOrMystery && bowlFit.hasFingerOrOrtho
+      ? 'Wrist/Mystery spin paired with Off-spin/LA Orthodox (+3)'
+      : bowlFit.hasWristOrMystery
+      ? 'All wrist/leg-spinners - missing an off-spinner or LA orthodox for +3'
+      : bowlFit.hasFingerOrOrtho
+      ? 'All finger/orthodox spinners - missing a wrist/leg-spinner for +3'
+      : 'No spin style variety bonus';
+    const spinRows = bowlFit.spinnersCount === 0
+      ? [{ label: 'Qualifying Spinners', value: '0', detail: 'No frontline spinners (>=65 Bowler or >=60 Spin All-Rounder) drafted' }]
+      : [
+          { label: 'Top 2 Spinners Base (58% / 42% x 0.84)', value: `${spinBaseWeighted}`, detail: spinListStr + (bowlFit.spinnersCount > 2 ? ' (3rd+ spinner does not lift base)' : '') },
+          { label: 'Lead Spinner Control', value: signedPts(bowlFit.leadSpinControl), detail: bowlFit.leadSpinControl > 0 ? 'Lead spinner >=86 met elite control/strike mark (+3)' : 'Requires top spinner >=86 with strong econ/B.SR (+3)' },
+          { label: 'Left/Right-Arm Spin Variety', value: signedPts(bowlFit.spinArmBonus), detail: bowlFit.spinHasLR ? 'Both Left-arm and Right-arm spin covered (+5)' : 'Single-arm spin only (misses +5)' },
+          { label: 'Wrist + Finger Spin Variety', value: signedPts(bowlFit.spinStyleBonus), detail: styleDetail },
+          { label: 'Spin Quota / Overs Check', value: signedPts(bowlFit.spinQuotaBonus + bowlFit.spinOversPenalty), detail: `${bowlFit.spinnersCount} qualifying spinner${bowlFit.spinnersCount === 1 ? '' : 's'} (2+ gives +2, 1 gives -8)` },
+          { label: 'Avg Spin Economy', value: signedPts(bowlFit.spinEconAdj), detail: `${bowlFit.avgSpinEcon} avg econ (<=6.95 +4, <=7.45 +2, <=7.95 0, <=8.40 -3, >8.40 -6)` },
+          { label: 'Avg Spin Strike Rate', value: signedPts(bowlFit.spinBsrAdj), detail: `${bowlFit.avgSpinStrikeRate || '-'} avg B.SR (<=18.8 +5, <=21.0 +3, <=23.6 +1)` }
+        ];
+    if (spinChem !== 0) {
+      spinRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(spinChem), detail: chemEffectsFor('spinBowling').join(', ') });
+    }
+    const spinNonQNote = bowlFit.nonQualifyingSpin.length > 0
+      ? `${bowlFit.nonQualifyingSpin.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} did not reach the 60 spin cutoff for All-Rounders and did not count. `
+      : '';
+    const spinTips = [];
+    if (!bowlFit.hasWristOrMystery || !bowlFit.hasFingerOrOrtho) {
+      spinTips.push(bowlFit.hasWristOrMystery ? 'pair wrist spin with a sub-7.5 econ finger/off-spinner (+3 style)' : 'pair finger spin with a wrist/mystery spinner (+3 style)');
+    }
+    if (!bowlFit.spinHasLR) spinTips.push('add both Left-arm and Right-arm spin (+5)');
+    if (bowlFit.avgSpinEcon > 7.95) spinTips.push(`lower avg spin economy below 7.95 (currently ${bowlFit.avgSpinEcon}, costing ${Math.abs(bowlFit.spinEconAdj)} pts)`);
+    if (bowlFit.spinnersCount > 2) spinTips.push('avoid stacking 3+ high-econ spinners since only Top 2 build base score');
+    const spinBreakdown = {
+      summary: bowlFit.spinnersCount === 0
+        ? 'No qualifying spinners in your Playing XII.'
+        : `Scored ${scores.spinBowling}/100 across ${bowlFit.spinnersCount} qualifying spinner${bowlFit.spinnersCount > 1 ? 's' : ''} (${bowlFit.avgSpinEcon} Econ, ${bowlFit.avgSpinStrikeRate || '-'} B.SR).`,
+      rows: spinRows,
+      tip: `${spinNonQNote}${spinTips.length > 0 ? `To lift Spin: ${spinTips.join('; ')}.` : 'Balanced economy, strike rate, arm angle, and spin style.'}`.trim()
+    };
+
+    // L/R Combo breakdown
+    const lrRows = [
+      { label: 'Batting LHB/RHB Balance', value: `${batComboPts - (batFit.topHasLR ? 4 : 0) - (batFit.midLowHasLR ? 4 : 0)}/42`, detail: `${batFit.lhbCount} LHB / ${batFit.rhbCount} RHB (>=3 of each earns max 42)` },
+      { label: 'Top-Order L/R Pairing', value: batFit.topHasLR ? '+4' : '0', detail: batFit.topHasLR ? 'Both LHB and RHB in Top Order' : 'Single hand in Top Order (misses +4)' },
+      { label: 'Middle/Lower L/R Pairing', value: batFit.midLowHasLR ? '+4' : '0', detail: batFit.midLowHasLR ? 'Both LHB and RHB in Mid/Lower' : 'Single hand in Mid/Lower (misses +4)' },
+      { label: 'Pace L/R Arm Variation', value: `${paceArmPts}/25`, detail: bowlFit.paceHasLR ? 'Left-arm + Right-arm pace present' : 'Missing Left/Right pace pair (25 max)' },
+      { label: 'Spin L/R Arm Variation', value: `${spinArmPts}/25`, detail: bowlFit.spinHasLR ? 'Left-arm + Right-arm spin present' : 'Missing Left/Right spin pair (25 max)' }
+    ];
+    const lrMissing = [];
+    if (Math.min(batFit.lhbCount, batFit.rhbCount) < 3) lrMissing.push('more balanced LHB/RHB batting');
+    if (!bowlFit.paceHasLR) lrMissing.push('Left+Right pace');
+    if (!bowlFit.spinHasLR) lrMissing.push('Left+Right spin');
+    const lrBreakdown = {
+      summary: `Scored ${scores.lrCombination}/100 from ${batFit.lhbCount} LHB/${batFit.rhbCount} RHB batters and L/R angles in ${[bowlFit.paceHasLR && 'Pace', bowlFit.spinHasLR && 'Spin'].filter(Boolean).join(' & ') || 'neither bowling unit'}.`,
+      rows: lrRows,
+      tip: lrMissing.length > 0 ? `Add ${lrMissing.join(', ')} to push L/R Combo toward 100.` : 'Maximum left/right hand balance across batting and bowling.'
+    };
+
+    // Overall Balance breakdown
+    const balChem = chemFor('overallBalance');
+    const balRows = [
+      { label: '20-Over Bowling Coverage', value: `${Math.round(oversScore)}/20`, detail: `${bowlFit.capableCount} capable bowlers covering ${bowlFit.coveredOvers}/20 overs${bowlFit.hasSixthOption ? ' (+3 6th option)' : ''}` },
+      { label: 'Pace + Spin Mix', value: `${mixScore}/10`, detail: `${bowlFit.pacersCount} Pacers + ${bowlFit.spinnersCount} Spinners (2+ of each = 10)` },
+      { label: 'Batting Slot & Phase Fit', value: signedPts(positionCoverageScore), detail: `Natural ${batFit.naturalTopCount} Top / ${batFit.naturalMidCount} Mid / ${batFit.naturalLowCount} Low; PP=${bowlFit.ppPacersCount}, Death=${bowlFit.deathPacersCount}` },
+      { label: 'All-Bowler Econ & Strike Rate', value: signedPts(bowlFit.allEconAdj + bowlFit.allBsrAdj), detail: `All ${bowlFit.capableCount} bowlers avg ${bowlFit.avgAllEcon} Econ (${signedPts(bowlFit.allEconAdj)}), ${bowlFit.avgAllStrikeRate || '-'} B.SR (${signedPts(bowlFit.allBsrAdj)})` },
+      { label: 'Unit Quality Blend', value: `${Math.round(batAvgUnit + bowlAvgUnit + wkUnitSkill + lrBonus)}`, detail: `Combined blend of Batting, Bowling, WK, and L/R scores` }
+    ];
+    if (balChem !== 0) {
+      balRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(balChem), detail: chemEffectsFor('overallBalance').join(', ') });
+    }
+    const balIssues = [];
+    if (bowlFit.partTimerOvers > 0) balIssues.push(`${bowlFit.partTimerOvers} overs left to weak part-timers`);
+    if (crowdingTax > 0) balIssues.push(`too many natural openers (${batFit.naturalTopCount} Top)`);
+    if (missingZonePenalty > 0) balIssues.push('missing natural Mid or Lower specialist');
+    if (phaseCoveragePenalty > 0) balIssues.push('missing Powerplay or Death pace coverage');
+    if (bowlFit.tooMuchPace || bowlFit.tooMuchSpin) balIssues.push('pace/spin attack skewed (>3 vs <=1)');
+    const balanceBreakdown = {
+      summary: `Scored ${scores.overallBalance}/100 with ${bowlFit.capableCount} capable bowlers (${bowlFit.coveredOvers}/20 overs) and ${batFit.naturalTopCount}/${batFit.naturalMidCount}/${batFit.naturalLowCount} batting spread.`,
+      rows: balRows,
+      tip: balIssues.length > 0 ? `Key drags: ${balIssues.join(', ')}.` : 'Well-balanced 20-over squad structure across phases and positions.'
+    };
+
+    // Counterfactual helper for Captain, Wicketkeeper, Impact Player
+    const evalSwap = (nextCapId, nextWkId, nextImpId) =>
+      scoreSingleTeam(
+        { ...team, roles: { ...team.roles, captainId: nextCapId, wicketkeeperId: nextWkId, impactPlayerId: nextImpId } },
+        { includeBreakdowns: false }
+      );
+
+    // Captaincy counterfactual
+    let bestCapAlt = null;
+    for (const cand of squad) {
+      if (cand.id === captain.id) continue;
+      let nextWk = keeper.id;
+      let nextImp = impactPl.id;
+      if (cand.id === nextWk) {
+        const altWk = squad.find((x) => x.id !== cand.id && x.id !== nextImp && (x.ratings?.wicketkeeping || 0) >= 70)
+          || squad.find((x) => x.id !== cand.id && x.id !== nextImp);
+        if (!altWk) continue;
+        nextWk = altWk.id;
+      }
+      if (cand.id === nextImp) {
+        const altImp = squad.find((x) => x.id !== cand.id && x.id !== nextWk);
+        if (!altImp) continue;
+        nextImp = altImp.id;
+      }
+      const res = evalSwap(cand.id, nextWk, nextImp);
+      if (
+        !bestCapAlt ||
+        res.totalScore > bestCapAlt.totalScore ||
+        (res.totalScore === bestCapAlt.totalScore && res.scores.captaincy > bestCapAlt.capScore)
+      ) {
+        bestCapAlt = {
+          capName: cand.name,
+          capScore: res.scores.captaincy,
+          totalScore: res.totalScore,
+          switchedOther: nextWk !== keeper.id || nextImp !== impactPl.id
+        };
+      }
+    }
+    const capChemNote = chem.effects.length > 0
+      ? chem.effects.map((e) => `${e.playerName} (${e.deltaTotal >= 0 ? '+' : ''}${e.deltaTotal})`).join(', ')
+      : 'No franchise/national chemistry triggers in this XII';
+    const capRows = [
+      { label: `Selected Captain: ${captain.name}`, value: `${captaincy}`, detail: `Base Captaincy rating ${captaincy}/100` },
+      { label: 'Captain Chemistry Impact', value: `${chem.effects.length} trigger${chem.effects.length === 1 ? '' : 's'}`, detail: capChemNote }
+    ];
+    let capTip = `Peak captain option on this roster: ${captain.name} (${scores.captaincy}).`;
+    if (bestCapAlt && (bestCapAlt.capScore > scores.captaincy || bestCapAlt.totalScore > totalScore)) {
+      const capDiff = bestCapAlt.capScore - scores.captaincy;
+      const totDiff = bestCapAlt.totalScore - totalScore;
+      capTip = `Note: Choosing ${bestCapAlt.capName} as Captain instead of ${captain.name} would have scored ${bestCapAlt.capScore} Captaincy (${signedPts(capDiff)} pts) and ${bestCapAlt.totalScore} total (${signedPts(totDiff)} overall with chemistry).`;
+    }
+    const captainBreakdown = {
+      summary: `${captain.name} earned ${scores.captaincy}/100 Captaincy and triggered ${chem.effects.length} teammate chemistry link${chem.effects.length === 1 ? '' : 's'}.`,
+      rows: capRows,
+      tip: capTip
+    };
+
+    // Wicketkeeping counterfactual
+    let bestWkAlt = null;
+    for (const cand of squad) {
+      if (cand.id === keeper.id || cand.id === captain.id) continue;
+      if ((cand.ratings?.wicketkeeping || 0) <= 0) continue;
+      let nextImp = impactPl.id;
+      if (cand.id === nextImp) {
+        const altImp = squad
+          .filter((x) => x.id !== captain.id && x.id !== cand.id)
+          .sort((a, b) => (b.ratings?.impact || 0) - (a.ratings?.impact || 0))[0];
+        if (!altImp) continue;
+        nextImp = altImp.id;
+      }
+      const res = evalSwap(captain.id, cand.id, nextImp);
+      if (
+        !bestWkAlt ||
+        res.scores.wicketkeeping > bestWkAlt.wkScore ||
+        (res.scores.wicketkeeping === bestWkAlt.wkScore && res.totalScore > bestWkAlt.totalScore)
+      ) {
+        bestWkAlt = {
+          wkName: cand.name,
+          wkScore: res.scores.wicketkeeping,
+          totalScore: res.totalScore,
+          impName: squad.find((x) => x.id === nextImp)?.name || ''
+        };
+      }
+    }
+    const wkChem = chemFor('wicketkeeping');
+    const wkRows = [
+      { label: `Selected Keeper: ${keeper.name}`, value: `${wicketkeeping}`, detail: wicketkeeping > 0 ? `Base Wicketkeeping rating ${wicketkeeping}/100` : 'Not a natural wicketkeeper (0 glove rating)' }
+    ];
+    if (wkChem !== 0) {
+      wkRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(wkChem), detail: chemEffectsFor('wicketkeeping').join(', ') });
+    }
+    const squadKeepers = squad.filter((x) => (x.ratings?.wicketkeeping || 0) >= 65).sort((a, b) => (b.ratings?.wicketkeeping || 0) - (a.ratings?.wicketkeeping || 0));
+    let wkTip = squadKeepers.length <= 1
+      ? 'You had no higher-rated wicketkeeper on this roster.'
+      : `${keeper.name} gave the highest Wicketkeeping rating available (${scores.wicketkeeping}/100).`;
+    if (bestWkAlt && (bestWkAlt.wkScore > scores.wicketkeeping || bestWkAlt.totalScore > totalScore)) {
+      const wkDiff = bestWkAlt.wkScore - scores.wicketkeeping;
+      const totDiff = bestWkAlt.totalScore - totalScore;
+      wkTip = `Note: You had ${squadKeepers.map((x) => `${x.name} (${x.ratings.wicketkeeping})`).join(', ')}. Making ${bestWkAlt.wkName} your Wicketkeeper instead of ${keeper.name} would have scored ${bestWkAlt.wkScore} WK (${signedPts(wkDiff)} pts) and ${bestWkAlt.totalScore} total (${signedPts(totDiff)} overall).`;
+    }
+    const wkBreakdown = {
+      summary: `${keeper.name} scored ${scores.wicketkeeping}/100 behind the stumps${squadKeepers.length > 1 ? ` (among ${squadKeepers.length} keepers in squad)` : ''}.`,
+      rows: wkRows,
+      tip: wkTip
+    };
+
+    // Impact Player detailed breakdown + counterfactual
+    const impChem = chemFor('impactPlayer');
+    const impBase56 = Math.round((impactPl.ratings?.impact || 0) * 0.56);
+    const impRows = [
+      { label: `Selected 12th Man: ${impactPl.name}`, value: `${impBase56}`, detail: `56% of Impact rating (${impactPl.ratings?.impact || 0}/100)` }
+    ];
+    if (impIsDualInnings) {
+      impRows.push({
+        label: '2-Innings All-Round Uplift',
+        value: `${Math.round(impBatSkill * 0.2 + impBestBowl * 0.2 + 7 + impBowlBsrEdge + ((impactPl.ratings?.fielding || 0) >= 82 ? 3 : 0))}`,
+        detail: `20% Bat (${impBatSkill}) + 20% Bowl (${impBestBowl}) + 7 dual-role + B.SR/Fielding`
+      });
+    } else if (impIsPureBatSub) {
+      const redTop = impactPl.battingPosition === 'Top Order' && xiTopCount >= 3 ? -8 : 0;
+      const srE = Math.round(Math.max(-5, Math.min(7, (impSR - 138) * 0.16)));
+      const missB = xiBowlCount < 5 ? -10 : 0;
+      impRows.push({ label: '1st-Innings Batting Sub (40% Bat + SR)', value: `${Math.round(impBatSkill * 0.4 + srE)}`, detail: `40% of ${impBatSkill} batting, ${signedPts(srE)} SR edge (${impSR} SR)` });
+      if (redTop < 0) impRows.push({ label: 'Redundant Top-Order Penalty', value: `${redTop}`, detail: `Playing XI already had ${xiTopCount} natural Top-Order batters` });
+      if (missB < 0) impRows.push({ label: 'Unfilled 5th Bowler Penalty', value: `${missB}`, detail: `Playing XI only had ${xiBowlCount} frontline bowlers` });
+    } else if (impPace || impSpin) {
+      const bpe = (isPPPacer(impactPl) || isDeathPacer(impactPl) || isLeftArmStyle(impactPl)) ? 4 : 0;
+      const fa = (impactPl.ratings?.fielding || 0) >= 80 ? 2 : (impactPl.ratings?.fielding || 0) < 62 ? -2 : 0;
+      impRows.push({ label: '2nd-Innings Bowling Sub (36% Bowl)', value: `${Math.round(impBestBowl * 0.36 + (impRescuesOvers ? 10 : 3) + bpe + impBowlBsrEdge + fa)}`, detail: `36% of ${impBestBowl} bowl + ${impRescuesOvers ? '+10 rescues 5th bowler' : '+3 extra bowler'}${bpe ? ' +4 phase/left-arm' : ''}` });
+    } else {
+      impRows.push({ label: 'Sub Contribution', value: `${Math.round(Math.max(impBatSkill, impBestBowl) * 0.25 - 6)}`, detail: 'Limited specialist bat or bowl role in 12th slot' });
+    }
+    if (impChem !== 0) {
+      impRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(impChem), detail: chemEffectsFor('impactPlayer').join(', ') });
+    }
+
+    let bestDirectImp = null;
+    for (const cand of squad) {
+      if (cand.id === impactPl.id || cand.id === captain.id || cand.id === keeper.id) continue;
+      const res = evalSwap(captain.id, keeper.id, cand.id);
+      if (
+        !bestDirectImp ||
+        res.totalScore > bestDirectImp.totalScore ||
+        (res.totalScore === bestDirectImp.totalScore && res.scores.impactPlayer > bestDirectImp.impScore)
+      ) {
+        bestDirectImp = { impName: cand.name, impScore: res.scores.impactPlayer, totalScore: res.totalScore };
+      }
+    }
+    // Check if freeing Keeper or Captain into Impact Player (when another strong WK/Cap exists) scores even higher overall
+    let bestComboImp = null;
+    for (const wkCand of squad) {
+      if (wkCand.id === captain.id || (wkCand.ratings?.wicketkeeping || 0) < 65) continue;
+      for (const impCand of squad) {
+        if (impCand.id === captain.id || impCand.id === wkCand.id || impCand.id === impactPl.id) continue;
+        const res = evalSwap(captain.id, wkCand.id, impCand.id);
+        if (!bestComboImp || res.totalScore > bestComboImp.totalScore) {
+          bestComboImp = { wkName: wkCand.name, impName: impCand.name, impScore: res.scores.impactPlayer, totalScore: res.totalScore };
+        }
+      }
+    }
+    let impTip = impactUsageNote;
+    if (bestDirectImp && (bestDirectImp.totalScore > totalScore || bestDirectImp.impScore > scores.impactPlayer + 1)) {
+      const iDiff = bestDirectImp.impScore - scores.impactPlayer;
+      const tDiff = bestDirectImp.totalScore - totalScore;
+      impTip = `Note: Using ${bestDirectImp.impName} as Impact Player instead of ${impactPl.name} would have scored ${bestDirectImp.impScore} Impact (${signedPts(iDiff)} pts) and ${bestDirectImp.totalScore} total (${signedPts(tDiff)} overall).`;
+    }
+    if (bestComboImp && bestComboImp.totalScore > Math.max(totalScore, bestDirectImp?.totalScore || 0)) {
+      const tDiff = bestComboImp.totalScore - totalScore;
+      impTip = `Better role combo: Making ${bestComboImp.wkName} Wicketkeeper and using ${bestComboImp.impName} as Impact Player would have raised Impact to ${bestComboImp.impScore} and Total to ${bestComboImp.totalScore} (${signedPts(tDiff)} overall).`;
+    }
+    const impactBreakdown = {
+      summary: `${impactUsageNote} (${scores.impactPlayer}/100).`,
+      rows: impRows,
+      tip: impTip
+    };
+
+    // Fielding breakdown
+    const fldChem = chemFor('fieldingQuality');
+    const sortedFielders = [...fieldingPool].sort((a, b) => (b.ratings?.fielding || 0) - (a.ratings?.fielding || 0));
+    const topF = sortedFielders.slice(0, 3).map((x) => `${x.name} (${x.ratings.fielding})`).join(', ');
+    const lowF = sortedFielders.slice(-2).map((x) => `${x.name} (${x.ratings.fielding})`).join(', ');
+    const fldRows = [
+      { label: 'Active 11 Fielders Avg', value: `${fieldingQuality}`, detail: impIsPureBatSub ? 'Pure batting sub sat out fielding; Playing XI 11 fielders scored' : 'Best 11 fielders across Playing XI + Bowling/All-Round Impact Sub' },
+      { label: 'Top Hands / Ground Fielders', value: 'Leaders', detail: topF },
+      { label: 'Lowest Fielding Marks in 11', value: 'Watch', detail: lowF }
+    ];
+    if (fldChem !== 0) {
+      fldRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(fldChem), detail: chemEffectsFor('fieldingQuality').join(', ') });
+    }
+    const fieldingBreakdown = {
+      summary: `Averaged ${scores.fieldingQuality}/100 across the 11 active fielders (with ${keeper.name}'s keeper glove credit factored in).`,
+      rows: fldRows,
+      tip: impIsPureBatSub ? `${impactPl.name} is a pure batting Impact Sub so weaker fielders in the XI could not be hidden off-field.` : `Strong athletic fielders and a safe wicketkeeper kept the 11-fielder average high.`
+    };
+
+    scoreBreakdowns = {
+      topOrderBatting: buildBatZoneBreakdown('topOrderBatting', 'Top-Order Batting', 'Top Order', batFit.topSlots, batFit.topRatings, batFit.topSRAdj, batFit.topSynergy, batFit.topAvgSR, batFit.topAvgBatAvg, batFit.naturalTopCount, batFit.naturalTopCount > 3 ? 2 : 0, 'Overloaded Openers (>3)'),
+      middleOrderBatting: buildBatZoneBreakdown('middleOrderBatting', 'Middle-Order Batting', 'Middle Order', batFit.midSlots, batFit.midRatings, batFit.midSRAdj, batFit.midSynergy, batFit.midAvgSR, batFit.midAvgBatAvg, batFit.naturalMidCount, batFit.naturalMidCount === 0 ? 4 : 0, 'No Natural Mid Batters'),
+      lowerOrderBatting: buildBatZoneBreakdown('lowerOrderBatting', 'Lower-Order Batting', 'Lower Order', batFit.lowSlots, batFit.lowRatings, batFit.lowSRAdj, null, batFit.lowAvgSR, batFit.lowAvgBatAvg, batFit.naturalLowCount, batFit.naturalLowCount === 0 ? 4 : 0, 'No Natural Finishers'),
+      paceBowling: paceBreakdown,
+      spinBowling: spinBreakdown,
+      lrCombination: lrBreakdown,
+      overallBalance: balanceBreakdown,
+      captaincy: captainBreakdown,
+      wicketkeeping: wkBreakdown,
+      impactPlayer: impactBreakdown,
+      fieldingQuality: fieldingBreakdown
+    };
+  }
 
   return {
     teamId: team.id,
@@ -1071,164 +1476,12 @@ export function scoreSingleTeam(team) {
       impactPlayer: impactPl ? { id: impactPl.id, name: impactPl.name } : null
     },
     scores,
+    scoreBreakdowns,
     captainEffects: chem.effects,
     totalScore,
     averageScore,
-    verdict: `Strengths: ${entries[0][0]} (${entries[0][1]}) & ${entries[1][0]} (${entries[1][1]}). Watch out: ${entries[entries.length - 1][0]} (${entries[entries.length - 1][1]}).`,
-    _diag: {
-      lhbBatters: batFit.lhbCount,
-      rhbBatters: batFit.rhbCount,
-      naturalTopCount: batFit.naturalTopCount,
-      naturalMidCount: batFit.naturalMidCount,
-      naturalLowCount: batFit.naturalLowCount,
-      topAvgSR: batFit.topAvgSR,
-      midAvgSR: batFit.midAvgSR,
-      lowAvgSR: batFit.lowAvgSR,
-      topAvgBatAvg: batFit.topAvgBatAvg,
-      midAvgBatAvg: batFit.midAvgBatAvg,
-      lowAvgBatAvg: batFit.lowAvgBatAvg,
-      pushedOutOfPosition: batFit.pushedOutOfPosition,
-      captainChemistry: chem,
-      capableCount: bowlFit.capableCount,
-      coveredOvers: bowlFit.coveredOvers,
-      partTimerOvers: bowlFit.partTimerOvers,
-      pacersCount: bowlFit.pacersCount,
-      spinnersCount: bowlFit.spinnersCount,
-      ppPacersCount: bowlFit.ppPacersCount,
-      deathPacersCount: bowlFit.deathPacersCount,
-      paceHasLR: bowlFit.paceHasLR,
-      spinHasLR: bowlFit.spinHasLR,
-      avgPaceEcon: bowlFit.avgPaceEcon,
-      avgSpinEcon: bowlFit.avgSpinEcon,
-      avgAllEcon: bowlFit.avgAllEcon,
-      avgPaceStrikeRate: bowlFit.avgPaceStrikeRate,
-      avgSpinStrikeRate: bowlFit.avgSpinStrikeRate,
-      avgAllStrikeRate: bowlFit.avgAllStrikeRate,
-      impactUsageNote,
-      bestCaptainOpt: bestCaptainOpt ? { id: bestCaptainOpt.id, name: bestCaptainOpt.name, val: Math.round(bestCaptainOpt.ratings?.captaincy || 0) } : null,
-      bestKeeperOpt: bestKeeperOpt ? { id: bestKeeperOpt.id, name: bestKeeperOpt.name, val: Math.round(bestKeeperOpt.ratings?.wicketkeeping || 0) } : null,
-      bestImpactOpt: bestImpactOpt ? { id: bestImpactOpt.id, name: bestImpactOpt.name, val: Math.round(bestImpactOpt.ratings?.impact || 0) } : null
-    }
+    verdict: `Strengths: ${entries[0][0]} (${entries[0][1]}) & ${entries[1][0]} (${entries[1][1]}). Watch out: ${entries[entries.length - 1][0]} (${entries[entries.length - 1][1]}).`
   };
-}
-
-function buildPostMortem(entry, winner, criteriaLabels) {
-  if (!entry || entry.isWinner) return null;
-
-  if (entry.disqualified || (entry.squadCount || 0) < 12) {
-    const missing = Math.max(0, 12 - (entry.squadCount || 0));
-    const wentRight = entry.squadCount > 0
-      ? `Drafted ${entry.squadCount} player${entry.squadCount > 1 ? 's' : ''} with ${formatINRShort(entry.remainingPurse)} purse remaining.`
-      : 'No players were finalized before exiting.';
-    const whyLost = missing > 0
-      ? `Disqualified for finishing with ${entry.squadCount}/12 players (all 12 slots are mandatory; ${missing} short). Picking up ${missing} low-cost player${missing > 1 ? 's' : ''} in Round 2 would have kept the squad eligible and unlocked all 11 category scores.`
-      : 'Team left the auction early before completing squad evaluation.';
-    return { pointsBehind: winner ? winner.totalScore : 0, wentRight, whyLost };
-  }
-
-  if (!winner) return null;
-
-  const pointsBehind = Math.max(0, (winner.totalScore || 0) - (entry.totalScore || 0));
-  const comparisons = criteriaLabels.map(({ key, label }) => {
-    const mine = entry.scores?.[key] ?? 0;
-    const winScore = winner.scores?.[key] ?? 0;
-    return { key, label, mine, winScore, diff: winScore - mine };
-  });
-
-  const beatOrMatched = comparisons.filter((c) => c.mine >= c.winScore).sort((a, b) => b.mine - a.mine);
-  const byMineDesc = [...comparisons].sort((a, b) => b.mine - a.mine);
-  const top1 = byMineDesc[0];
-  const top2 = byMineDesc[1];
-
-  const wentRight = beatOrMatched.length >= 2
-    ? `Beat or matched #1 ${winner.teamName} in ${beatOrMatched[0].label} (${beatOrMatched[0].mine} vs ${beatOrMatched[0].winScore}) and ${beatOrMatched[1].label} (${beatOrMatched[1].mine} vs ${beatOrMatched[1].winScore}).`
-    : beatOrMatched.length === 1
-    ? `Outscored/matched #1 in ${beatOrMatched[0].label} (${beatOrMatched[0].mine} vs ${beatOrMatched[0].winScore}), backed by strong ${top1.key === beatOrMatched[0].key ? top2.label : top1.label} (${top1.key === beatOrMatched[0].key ? top2.mine : top1.mine}).`
-    : `Best units were ${top1.label} (${top1.mine}) and ${top2.label} (${top2.mine}), keeping the squad competitive.`;
-
-  const deficits = comparisons.filter((c) => c.diff > 0).sort((a, b) => b.diff - a.diff);
-  const primary = deficits[0];
-  const secondary = deficits[1];
-  const diag = entry._diag || {};
-  const gapSummary = [primary, secondary]
-    .filter(Boolean)
-    .map((d) => `${d.label} (${d.mine} vs ${d.winScore}, -${d.diff} pts)`)
-    .join(' and ');
-
-  let reasonDetail = '';
-  const pushedList = diag.pushedOutOfPosition || [];
-  if (primary?.key === 'captaincy') {
-    const capName = entry.roles?.captain?.name || 'selected Captain';
-    if (diag.bestCaptainOpt && diag.bestCaptainOpt.val > primary.mine) {
-      reasonDetail = `Captaincy with ${capName} (${primary.mine}) left +${diag.bestCaptainOpt.val - primary.mine} pts on the table—naming ${diag.bestCaptainOpt.name} (${diag.bestCaptainOpt.val}) from your own squad would have boosted this immediately.`;
-    } else {
-      reasonDetail = `Naming ${capName} (${primary.mine}) lacked top leadership pedigree; winning a marquee captain would have closed that gap.`;
-    }
-  } else if (primary?.key === 'wicketkeeping') {
-    const wkName = entry.roles?.wicketkeeper?.name || 'selected WK';
-    if (diag.bestKeeperOpt && diag.bestKeeperOpt.val > primary.mine) {
-      reasonDetail = `Glovework with ${wkName} (${primary.mine}) missed points—switching WK to ${diag.bestKeeperOpt.name} (${diag.bestKeeperOpt.val}) in your squad was a free +${diag.bestKeeperOpt.val - primary.mine} pt upgrade.`;
-    } else {
-      reasonDetail = `Starting ${wkName} (${primary.mine}) behind the stumps trailed #1; securing a specialist frontline keeper was needed.`;
-    }
-  } else if (primary?.key === 'impactPlayer') {
-    const impName = entry.roles?.impactPlayer?.name || 'selected Impact Sub';
-    if (diag.impactUsageNote) {
-      reasonDetail = `${diag.impactUsageNote}.`;
-    } else {
-      reasonDetail = `Impact Sub choice ${impName} (${primary.mine}) had lower X-factor impact than ${winner.teamName}'s sub; reserving a versatile high-impact finisher/bowler for 12th man helps.`;
-    }
-  } else if (primary?.key === 'topOrderBatting') {
-    reasonDetail = `Top-order firepower & consistency lagged (unit avg ${diag.topAvgSR || '-'} SR, ${diag.topAvgBatAvg || '-'} AVG) against ${winner.teamName}; high-average + high-SR openers earn major points.`;
-  } else if (primary?.key === 'middleOrderBatting' && pushedList.length === 0) {
-    reasonDetail = `Middle-order consistency & tempo (unit avg ${diag.midAvgBatAvg || '-'} AVG, ${diag.midAvgSR || '-'} SR) trailed ${winner.teamName}; high-average middle-order anchors lift points.`;
-  } else if (primary?.key === 'lowerOrderBatting' && pushedList.length === 0) {
-    reasonDetail = `Lower-order finishing output (unit avg ${diag.lowAvgSR || '-'} SR, ${diag.lowAvgBatAvg || '-'} AVG) trailed ${winner.teamName}; faster, reliable finishers boost finishing points sharply.`;
-  } else if ((primary?.key === 'middleOrderBatting' || primary?.key === 'lowerOrderBatting' || primary?.key === 'overallBalance') && pushedList.length > 0) {
-    const sample = pushedList.slice(0, 2).map((x) => `${x.name} (${x.natural} forced into ${x.forcedInto})`).join(', ');
-    reasonDetail = `${diag.naturalTopCount >= 4 ? `Overloaded Top Order (${diag.naturalTopCount} openers/top-order picks) pushed ` : ''}${sample} out of position, damaging batting effectiveness; drafting dedicated ${primary.key === 'lowerOrderBatting' ? 'finishers' : 'middle-order batsmen'} fixes this.`;
-  } else if (primary?.key === 'paceBowling') {
-    const missingPhase = [];
-    if (diag.ppPacersCount === 0) missingPhase.push('no new-ball Powerplay pacer');
-    if (diag.deathPacersCount === 0) missingPhase.push('no specialist Death-overs pacer');
-    if (!diag.paceHasLR) missingPhase.push('no Left-Arm Pace angle');
-    if ((diag.avgPaceEcon || 0) > 8.35) missingPhase.push(`high ${diag.avgPaceEcon} avg pace economy`);
-    if ((diag.avgPaceStrikeRate || 0) > 24.8) missingPhase.push(`slow ${diag.avgPaceStrikeRate} avg pace strike rate`);
-    if ((diag.pacersCount || 0) < 2) missingPhase.push(`only ${diag.pacersCount || 0} frontline pacer`);
-    reasonDetail = missingPhase.length > 0
-      ? `Pace unit suffered from ${missingPhase.join(' & ')}—adding Powerplay + Death strike pacers${!diag.paceHasLR ? ' and a left-arm pacer' : ''} was crucial.`
-      : `Pace attack quality trailed ${winner.teamName}; adding an elite Powerplay/Death strike bowler would have swung the score.`;
-  } else if (primary?.key === 'spinBowling') {
-    reasonDetail = (diag.spinnersCount || 0) < 2
-      ? `Had only ${diag.spinnersCount || 0} frontline spinner (${(diag.spinnersCount || 0) * 4} spin overs out of 20); drafting 2 complementary wicket-taking spinners${!diag.spinHasLR ? ' with Left/Right-arm variation' : ''} is vital.`
-      : `Spin economy (${diag.avgSpinEcon || '-'} econ), strike rate (${diag.avgSpinStrikeRate || '-'} B.SR) & variation (${diag.spinHasLR ? 'L/R present' : 'single-arm spin only'}) fell short of ${winner.teamName}.`;
-  } else if (primary?.key === 'overallBalance') {
-    if ((diag.partTimerOvers || 0) > 0) {
-      reasonDetail = `Only ${diag.capableCount || 0} capable bowlers covered ${diag.coveredOvers || 0}/20 overs, forcing ${diag.partTimerOvers} overs from weak part-timers alongside ${diag.naturalTopCount || 0}/${diag.naturalMidCount || 0}/${diag.naturalLowCount || 0} positional balance.`;
-    } else {
-      reasonDetail = `Positional fit (${diag.naturalTopCount || 0} Top / ${diag.naturalMidCount || 0} Mid / ${diag.naturalLowCount || 0} Low) and ${diag.pacersCount || 0} Pace / ${diag.spinnersCount || 0} Spin balance trailed ${winner.teamName}.`;
-    }
-  } else if (primary?.key === 'lrCombination') {
-    reasonDetail = `Variation lagged (Bat LHB ${diag.lhbBatters ?? 0}/RHB ${diag.rhbBatters ?? 0}; Pace L/R: ${diag.paceHasLR ? 'Yes' : 'Missing'}, Spin L/R: ${diag.spinHasLR ? 'Yes' : 'Missing'})—balancing left-right options across batting & bowling boosts multiple metrics.`;
-  } else if (primary) {
-    reasonDetail = `Addressing the ${primary.label} shortfall (${primary.mine} vs ${primary.winScore}) through sharper priority bidding was the biggest swing factor.`;
-  }
-
-  const chemFines = (diag.captainChemistry?.effects || []).filter(
-    (e) => e.deltaTotal < 0 && (!primary || e.adjustments.some((a) => a.key === primary.key && a.pts < 0))
-  );
-  if (chemFines.length > 0) {
-    const capName = entry.roles?.captain?.name || 'your captain';
-    const fineNames = chemFines.slice(0, 2).map((e) => `${e.playerName} (${e.deltaTotal} pts)`).join(', ');
-    reasonDetail = `${reasonDetail ? `${reasonDetail} ` : ''}Captain chemistry fine under ${capName}: ${fineNames}.`;
-  }
-
-  const whyLost = `Trailed #1 by ${pointsBehind} pts overall, losing most ground in ${gapSummary || 'overall depth'}. ${reasonDetail}`.trim();
-  return { pointsBehind, wentRight, whyLost };
-}
-
-function formatINRShort(n) {
-  return `₹${Number(n || 0).toLocaleString('en-IN')}`;
 }
 
 function compareSerializedSquadPlayers(a, b) {
@@ -1504,7 +1757,7 @@ export function createAuctionService(getDb, options = {}) {
     if (!subs || subs.size === 0) return;
     const msg = {
       _expired: true,
-      error: 'Game ended — room and all Firebase data were automatically cleared 30 minutes after results.'
+      error: 'Game ended - room and all Firebase data were automatically cleared 30 minutes after results.'
     };
     for (const cb of Array.from(subs)) {
       try { cb(msg); } catch {}
@@ -1816,7 +2069,7 @@ export function createAuctionService(getDb, options = {}) {
             if (txOpts.rejectOnContention) {
               return {
                 error: latestRoom?.highestBid != null
-                  ? `⛔ Simultaneous bid rejected — price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
+                  ? `⛔ Simultaneous bid rejected - price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
                   : '⛔ Another bid arrived at the exact same moment. Tap again.',
                 status: 409,
                 concurrentReject: true,
@@ -2273,8 +2526,8 @@ export function createAuctionService(getDb, options = {}) {
         const leaderName = room.teams.find((t) => t.id === room.highestBidderId)?.name || 'Another team';
         return {
           error: liveBid !== null
-            ? `⛔ Bid not taken — ${leaderName} already placed ₹${liveBid.toLocaleString('en-IN')} at the same time! Bid again.`
-            : '⛔ Price just updated — tap again to bid.',
+            ? `⛔ Bid not taken - ${leaderName} already placed ₹${liveBid.toLocaleString('en-IN')} at the same time! Bid again.`
+            : '⛔ Price just updated - tap again to bid.',
           status: 409,
           concurrentReject: true,
           latestRoom: structuredClone(room)
@@ -2297,7 +2550,7 @@ export function createAuctionService(getDb, options = {}) {
       if (val > maxAllowed) {
         const remainingSlots = Math.max(0, MAX_SQUAD_SIZE - (team.squad?.length || 0) - 1);
         return {
-          error: `Cannot buy! Max bid limit reached (₹${maxAllowed.toLocaleString('en-IN')}) — you still need ${remainingSlots + 1} player${remainingSlots + 1 > 1 ? 's' : ''} (₹${MIN_RESERVE_PER_SLOT} reserve × ${remainingSlots} slots).`,
+          error: `Cannot buy! Max bid limit reached (₹${maxAllowed.toLocaleString('en-IN')}) - you still need ${remainingSlots + 1} player${remainingSlots + 1 > 1 ? 's' : ''} (₹${MIN_RESERVE_PER_SLOT} reserve × ${remainingSlots} slots).`,
           latestRoom: structuredClone(room)
         };
       }
@@ -2390,7 +2643,7 @@ export function createAuctionService(getDb, options = {}) {
       if (!team) return { error: 'Team not found.' };
       if (!verifyTeamSecret(team, secretToken)) return { error: 'Unauthorized role submission.', status: 403 };
       if (team.roles?.confirmed && team.roles?.autoAssigned) {
-        return { error: 'Time expired — random roles were already locked in for your team.' };
+        return { error: 'Time expired - random roles were already locked in for your team.' };
       }
       if ((team.squad?.length || 0) < MAX_SQUAD_SIZE) {
         team.disqualified = true;
@@ -2452,7 +2705,7 @@ export function createAuctionService(getDb, options = {}) {
         return { error: `Waiting for ${unconfirmed.map((t) => t.name).join(', ')} to manually choose and lock in Captain, WK & Impact Player.` };
       }
 
-      const evaluated = room.teams.map(scoreSingleTeam);
+      const evaluated = room.teams.map((tm) => scoreSingleTeam(tm));
       evaluated.sort((a, b) => {
         if (a.disqualified !== b.disqualified) return a.disqualified ? 1 : -1;
         if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
@@ -2477,10 +2730,6 @@ export function createAuctionService(getDb, options = {}) {
         { key: 'fieldingQuality', label: 'Fielding Quality' }
       ];
       const winner = evaluated.find((e) => e.isWinner) || null;
-      evaluated.forEach((entry) => {
-        entry.postMortem = buildPostMortem(entry, winner, criteriaLabels);
-        delete entry._diag;
-      });
       const hydratedTeamsForSim = room.teams.map((t) => ({
         ...t,
         squad: (t.squad || []).map(hydrateSquadEntry).filter(Boolean)

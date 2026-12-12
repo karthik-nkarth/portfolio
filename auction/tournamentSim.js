@@ -7,7 +7,7 @@ export const IPL_STADIUMS = [
     shortName: 'Bengaluru',
     pitchType: 'Batting Paradise',
     pitchBadge: '💥 Flat Batting Road',
-    summary: 'Short boundaries & flat deck — explosive Top-Order & Lower-Order Strike Rates dominate.',
+    summary: 'Short boundaries & flat deck - explosive Top-Order & Lower-Order Strike Rates dominate.',
     parScore: 208,
     weights: {
       topOrderBatting: 1.45,
@@ -29,7 +29,7 @@ export const IPL_STADIUMS = [
     shortName: 'Chennai',
     pitchType: 'Spin Fortress',
     pitchBadge: '🌀 Spinners Track',
-    summary: 'Gripping turner — elite Spin Attack, calm Middle Order & sharp Captaincy choke chases.',
+    summary: 'Gripping turner - elite Spin Attack, calm Middle Order & sharp Captaincy choke chases.',
     parScore: 165,
     weights: {
       topOrderBatting: 0.85,
@@ -51,7 +51,7 @@ export const IPL_STADIUMS = [
     shortName: 'Mumbai',
     pitchType: 'Pace & Chase',
     pitchBadge: '⚡ Swing & True Bounce',
-    summary: 'Red-soil carry & sea breeze — rewards new-ball Pace, crisp Openers & fearless Finishers.',
+    summary: 'Red-soil carry & sea breeze - rewards new-ball Pace, crisp Openers & fearless Finishers.',
     parScore: 196,
     weights: {
       topOrderBatting: 1.28,
@@ -73,7 +73,7 @@ export const IPL_STADIUMS = [
     shortName: 'Ahmedabad',
     pitchType: 'Championship All-Round',
     pitchBadge: '🏟 Balanced Big-Ground',
-    summary: 'Big boundaries & true bounce — Complete 20-over Balance, Pacers & Athletic Fielding shine.',
+    summary: 'Big boundaries & true bounce - Complete 20-over Balance, Pacers & Athletic Fielding shine.',
     parScore: 185,
     weights: {
       topOrderBatting: 1.1,
@@ -95,7 +95,7 @@ export const IPL_STADIUMS = [
     shortName: 'Kolkata',
     pitchType: 'Strokeplay & Mystery',
     pitchBadge: '🔥 Quick Deck + Wrist Spin',
-    summary: 'Lightning outfield & bounce — rewards high-tempo Batters, Mystery Spin & Impact Subs.',
+    summary: 'Lightning outfield & bounce - rewards high-tempo Batters, Mystery Spin & Impact Subs.',
     parScore: 198,
     weights: {
       topOrderBatting: 1.25,
@@ -117,7 +117,7 @@ export const IPL_STADIUMS = [
     shortName: 'Hyderabad',
     pitchType: 'Powerplay Blitz',
     pitchBadge: '🚀 Powerplay Launchpad',
-    summary: 'Flat new-ball track — rewards fearless Opening blitzers & yorker-heavy Death Pacers.',
+    summary: 'Flat new-ball track - rewards fearless Opening blitzers & yorker-heavy Death Pacers.',
     parScore: 202,
     weights: {
       topOrderBatting: 1.48,
@@ -139,7 +139,7 @@ export const IPL_STADIUMS = [
     shortName: 'Jaipur',
     pitchType: 'Tactical & Wide Boundaries',
     pitchBadge: '🎯 Spin & Outfield Test',
-    summary: 'Large square boundaries — favors Spinners, Middle-Order rotators & elite Fielding.',
+    summary: 'Large square boundaries - favors Spinners, Middle-Order rotators & elite Fielding.',
     parScore: 174,
     weights: {
       topOrderBatting: 0.95,
@@ -161,7 +161,7 @@ export const IPL_STADIUMS = [
     shortName: 'Delhi',
     pitchType: 'Compact Firepower',
     pitchBadge: '💣 Short Boundaries + Spin',
-    summary: 'Crisp scoring ground that still grips late — Finishers, Wrist-Spin & Left/Right combos click.',
+    summary: 'Crisp scoring ground that still grips late - Finishers, Wrist-Spin & Left/Right combos click.',
     parScore: 192,
     weights: {
       topOrderBatting: 1.22,
@@ -183,7 +183,7 @@ export const IPL_STADIUMS = [
     shortName: 'Lucknow',
     pitchType: 'Two-Paced Tactical',
     pitchBadge: '🛡️ Low-Scoring Bowler Haven',
-    summary: 'Holding surface — cutters/Pace variations, Spin squeeze, Keeper sharpness & Captaincy rule.',
+    summary: 'Holding surface - cutters/Pace variations, Spin squeeze, Keeper sharpness & Captaincy rule.',
     parScore: 162,
     weights: {
       topOrderBatting: 0.8,
@@ -205,7 +205,7 @@ export const IPL_STADIUMS = [
     shortName: 'Mullanpur',
     pitchType: 'Express Pace & Bounce',
     pitchBadge: '🔥 Seam & Carry Deck',
-    summary: 'Extra bounce for fast bowlers — Pace Bowling, resilient Middle Order & WK catches decide it.',
+    summary: 'Extra bounce for fast bowlers - Pace Bowling, resilient Middle Order & WK catches decide it.',
     parScore: 181,
     weights: {
       topOrderBatting: 1.05,

@@ -40,7 +40,7 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
             {isOutdated && (
               <span
                 className={`ag-chair-ver-badge is-${side}`}
-                title={`${t.name} is using an older game version — refresh needed`}
+                title={`${t.name} is using an older game version - refresh needed`}
               >
                 ⚠ Old ver
               </span>
@@ -267,7 +267,7 @@ export const MobileTeamsBench = memo(function MobileTeamsBench({
                 {isOutdated && (
                   <span
                     className="ag-mob-outdated-pill"
-                    title={`${t.name} is using an older game version — refresh needed`}
+                    title={`${t.name} is using an older game version - refresh needed`}
                   >
                     ⚠ Old ver
                   </span>

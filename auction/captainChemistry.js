@@ -52,7 +52,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     krunal: { delta: { spinBowling: 3, middleOrderBatting: 2 }, note: '2017 Final POTM all-rounder under Rohit' },
     boult: { delta: { paceBowling: 4 }, note: 'First-over Powerplay wrecker under Rohit' },
     dekock: { delta: { topOrderBatting: 3 }, note: 'Back-to-back MI title opener under Rohit' },
-    simmons: { delta: { topOrderBatting: 3 }, note: '2014–15 MI title launchpad under Rohit' },
+    simmons: { delta: { topOrderBatting: 3 }, note: '2014-15 MI title launchpad under Rohit' },
     tilak: { delta: { middleOrderBatting: 3 }, note: 'Clean left-hand core backed early by Rohit' },
     chahar_r: { delta: { spinBowling: 3 }, note: 'Double-title middle-overs leg-spin under Rohit' },
     kohli: { delta: { topOrderBatting: 3 }, note: 'India World Cup & Champions Trophy batting pillar under Rohit' },
@@ -87,7 +87,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     kuldeep: { delta: { spinBowling: 3 }, note: 'KulCha India middle-overs wrecker under Kohli' },
     klrahul: { delta: { topOrderBatting: 2 }, note: 'India international top-order stand partner under Kohli' },
     pant: { delta: { middleOrderBatting: 2 }, note: 'India fearless counter-attacker backed under Kohli' },
-    watson: { delta: { topOrderBatting: -3, paceBowling: -2 }, note: 'Costly 2016–17 RCB form slump under Kohli' },
+    watson: { delta: { topOrderBatting: -3, paceBowling: -2 }, note: 'Costly 2016-17 RCB form slump under Kohli' },
     dube: { delta: { middleOrderBatting: -4 }, note: 'Low-SR pre-CSK spell under Kohli' },
     finch: { delta: { topOrderBatting: -3 }, note: '2020 RCB opening struggle under Kohli' },
     yuvraj: { delta: { middleOrderBatting: -3 }, note: 'Inconsistent 2014 RCB middle-order run under Kohli' },
@@ -115,7 +115,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     jadeja: { delta: { spinBowling: 2, lowerOrderBatting: 2 }, note: 'India all-format teammate with Bumrah' }
   },
   patidar: {
-    kohli: { delta: { topOrderBatting: 4 }, note: 'Anchored back-to-back 2025–26 titles & Final POTM under Patidar' },
+    kohli: { delta: { topOrderBatting: 4 }, note: 'Anchored back-to-back 2025-26 titles & Final POTM under Patidar' },
     salt: { delta: { topOrderBatting: 4 }, note: '176 SR Powerplay fireworks in RCB title era under Patidar' },
     krunal: { delta: { spinBowling: 4, lowerOrderBatting: 2 }, note: '2025 Final POTM match-winner under Patidar' },
     hazlewood: { delta: { paceBowling: 4 }, note: 'Title-winning hard-length spearhead under Patidar' },
@@ -248,7 +248,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
   },
   kumble: {
     kallis: { delta: { topOrderBatting: 3, paceBowling: 2 }, note: 'Classical RCB anchor & seam under Kumble' },
-    steyn: { delta: { paceBowling: 3 }, note: 'Ferocious 2009–10 RCB pace duo with Kumble' },
+    steyn: { delta: { paceBowling: 3 }, note: 'Ferocious 2009-10 RCB pace duo with Kumble' },
     pandey: { delta: { middleOrderBatting: 3 }, note: 'First Indian IPL centurion backed by Kumble' },
     vinay: { delta: { paceBowling: 3 }, note: 'Smart seam & cutters under Kumble' },
     kohli: { delta: { middleOrderBatting: 2 }, note: 'Early maturity boosted under mentor Kumble' },
@@ -280,7 +280,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     sharma_i: { delta: { paceBowling: 2 }, note: 'Backed aggressive pace early in IPL' },
     sachin: { delta: { topOrderBatting: 3 }, note: 'Historic India ODI opening partnership with Ganguly' },
     sehwag: { delta: { topOrderBatting: 3 }, note: 'Unleashed fearless India opener role under Ganguly' },
-    yuvraj: { delta: { middleOrderBatting: 3, fieldingQuality: 1 }, note: 'India 2002–03 breakout middle-order star under Ganguly' },
+    yuvraj: { delta: { middleOrderBatting: 3, fieldingQuality: 1 }, note: 'India 2002-03 breakout middle-order star under Ganguly' },
     zaheer: { delta: { paceBowling: 3 }, note: 'India left-arm spearhead backed by Ganguly' },
     harbhajan: { delta: { spinBowling: 3 }, note: 'India championship off-spinner under Ganguly' }
   },

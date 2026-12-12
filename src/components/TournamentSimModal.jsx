@@ -345,7 +345,7 @@ export default function TournamentSimModal({
                       <select value={simStadiumId} onChange={(e) => setSimStadiumId(e.target.value)}>
                         <option value="RANDOM">🎲 Random IPL Stadium</option>
                         {IPL_STADIUMS.map((s) => (
-                          <option key={s.id} value={s.id}>{s.shortName} — {s.pitchType} (Par {s.parScore})</option>
+                          <option key={s.id} value={s.id}>{s.shortName} - {s.pitchType} (Par {s.parScore})</option>
                         ))}
                       </select>
                     </div>

@@ -419,7 +419,7 @@ function AuctionCountdownBar({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', marginBottom: 5 }}>
         <span className="ag-muted">
           {paused
-            ? (pauseReason === 'VERSION_UPDATE' ? '⏸ Paused — Update Sync' : '⏸ Paused by host')
+            ? (pauseReason === 'VERSION_UPDATE' ? '⏸ Paused - Update Sync' : '⏸ Paused by host')
             : stagingNext
             ? 'Opening next lot...'
             : isSyncingBid
@@ -510,7 +510,7 @@ function PreStartCountdownPill({ startingDeadline, readyCount, totalCount, pause
   if (paused) {
     return (
       <div className="ag-prestart-clock is-waiting">
-        <span>{pauseReason === 'VERSION_UPDATE' ? '⏸ Game paused — waiting for players to update' : '⏸ Game paused by host'}</span>
+        <span>{pauseReason === 'VERSION_UPDATE' ? '⏸ Game paused - waiting for players to update' : '⏸ Game paused by host'}</span>
         {frozenStartMs != null && <strong>{Math.max(1, Math.ceil(frozenStartMs / 1000))}s frozen</strong>}
       </div>
     );
@@ -722,6 +722,7 @@ function AuctionGameInner() {
   const [roleErr, setRoleErr] = useState('');
   const [modalTeamId, setModalTeamId] = useState(null);
   const [inspectedPlayer, setInspectedPlayer] = useState(null);
+  const [inspectedMetric, setInspectedMetric] = useState(null);
   const [pingMs, setPingMs] = useState(null);
   const [showQuitModal, setShowQuitModal] = useState(false);
   const [quitArmed, setQuitArmed] = useState(false);
@@ -745,6 +746,14 @@ function AuctionGameInner() {
   const confettiRef = useRef(null);
   const confettiRafRef = useRef(null);
   const isDesktopArena = useIsDesktopArena();
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Auction Game | Game by Karthik Narayanan';
+    return () => {
+      document.title = prevTitle;
+    };
+  }, []);
   const cardStashRef = useRef(new Map());
   const cardFetchInFlightRef = useRef(new Set());
   const preloadedImgRef = useRef(new Map());
@@ -1133,7 +1142,7 @@ function AuctionGameInner() {
 
   function triggerBidLock(message, durationMs = 700, playRejectBeep = false) {
     if (bidLockTimerRef.current) clearTimeout(bidLockTimerRef.current);
-    setBidLockInfo({ message: message || '⛔ Bid already placed — wait & bid again' });
+    setBidLockInfo({ message: message || '⛔ Bid already placed - wait & bid again' });
     if (playRejectBeep) {
       triggerHaptic([35, 45, 35]);
       playTone(230, 0.11, 'sawtooth', 0.06);
@@ -1418,11 +1427,12 @@ function AuctionGameInner() {
       setShowQuitModal(false);
       setModalTeamId(null);
       setInspectedPlayer(null);
+      setInspectedMetric(null);
       setRolesDraft({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
       setState(null);
       setRoomId(null);
       setTeamId(null);
-      setLandingErr('Game ended — room and all Firebase data were automatically cleared 30 minutes after results.');
+      setLandingErr('Game ended - room and all Firebase data were automatically cleared 30 minutes after results.');
     };
 
     if (Date.now() >= expireAt) {
@@ -1932,7 +1942,7 @@ function AuctionGameInner() {
     if (val > me.maxBidAllowed) {
       const rem = Math.max(0, 12 - me.squadCount - 1);
       const minRes = state.rules?.minReservePerSlot || 500;
-      setBidErr(`Cannot buy! Max bid limit reached (${formatINR(me.maxBidAllowed)}) — reserve ${formatINR(minRes)} × ${rem} unfilled slot${rem === 1 ? '' : 's'}.`);
+      setBidErr(`Cannot buy! Max bid limit reached (${formatINR(me.maxBidAllowed)}) - reserve ${formatINR(minRes)} × ${rem} unfilled slot${rem === 1 ? '' : 's'}.`);
       setTimeout(() => setBidErr(''), 3500);
       return;
     }
@@ -1978,7 +1988,7 @@ function AuctionGameInner() {
         setOptimisticBid(null);
         if (res.concurrentReject) {
           setBidErr('');
-          triggerBidLock(res.error || '⛔ Bid already placed at the same time — bid again!', 850, true);
+          triggerBidLock(res.error || '⛔ Bid already placed at the same time - bid again!', 850, true);
         } else {
           setBidErr(res.error);
           setTimeout(() => setBidErr(''), 2800);
@@ -2091,7 +2101,7 @@ function AuctionGameInner() {
             <h1>IPL PRIME <span className="ag-gold-text">AUCTION</span></h1>
             <p className="ag-muted">
               2 to 10 managers. <strong>₹50,000</strong> purse. <strong>12-player</strong> squads (4 Overseas max).
-              Dynamic lot sizes (40–150 players) with live player stats.
+              Dynamic lot sizes (40-150 players) with live player stats.
             </p>
           </header>
 
@@ -2386,7 +2396,7 @@ function AuctionGameInner() {
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span>{t.name} {t.id === teamId ? '(You)' : ''}</span>
                         {!t.quit && t.isOutdated && (
-                          <span className="ag-slot-outdated-pill" title="Using older game version — refresh needed">
+                          <span className="ag-slot-outdated-pill" title="Using older game version - refresh needed">
                             ⚠ Old version
                           </span>
                         )}
@@ -2403,7 +2413,7 @@ function AuctionGameInner() {
             {outdatedNamesList.length > 0 && (
               <div className="ag-pause-banner" style={{ marginBottom: 14 }}>
                 <span>
-                  ⚠ <strong>Older version detected:</strong> {outdatedNamesList.join(', ')} — please refresh before starting so everyone plays on the same version.
+                  ⚠ <strong>Older version detected:</strong> {outdatedNamesList.join(', ')} - please refresh before starting so everyone plays on the same version.
                 </span>
                 {(availableUpdate || me?.isOutdated) && (
                   <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={() => window.location.reload()}>
@@ -2453,7 +2463,7 @@ function AuctionGameInner() {
               <div className="ag-tag ag-tag-cyan">LOCKSTEP READY GATE</div>
               <h2 style={{ margin: '8px 0 4px' }}>Getting All Players on the Same Start Line</h2>
               <p className="ag-muted">
-                Stashing the opening cards on every device first — the <strong>3-second countdown</strong> starts once everyone is inside!
+                Stashing the opening cards on every device first - the <strong>3-second countdown</strong> starts once everyone is inside!
               </p>
 
               <PreStartCountdownPill
@@ -2470,7 +2480,7 @@ function AuctionGameInner() {
                   const isR = readySet.has(t.id);
                   return (
                     <span key={t.id} className={`ag-pill ${t.isOutdated ? 'ag-pill-disq' : isR ? 'ag-pill-role' : 'ag-pill-era'}`}>
-                      {t.theme.badge}: {t.name} — {t.isOutdated ? '⚠ Old version (refresh needed)' : isR ? '✓ Inside & Ready' : '⏳ Loading...'}
+                      {t.theme.badge}: {t.name} - {t.isOutdated ? '⚠ Old version (refresh needed)' : isR ? '✓ Inside & Ready' : '⏳ Loading...'}
                     </span>
                   );
                 })}
@@ -2479,7 +2489,7 @@ function AuctionGameInner() {
               {isVersionPause && (
                 <div className="ag-pause-banner" style={{ marginTop: 14, justifyContent: 'center' }}>
                   <span>
-                    ⏸ <strong>Game Paused ({state.pauseInfo?.requiredVersion || state.appVersion})</strong> — waiting for {outdatedNamesList.join(', ') || 'players'} to refresh.
+                    ⏸ <strong>Game Paused ({state.pauseInfo?.requiredVersion || state.appVersion})</strong> - waiting for {outdatedNamesList.join(', ') || 'players'} to refresh.
                   </span>
                   {(availableUpdate || me?.isOutdated) && (
                     <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={() => window.location.reload()}>
@@ -2591,7 +2601,7 @@ function AuctionGameInner() {
                     <p className="ag-muted" style={{ maxWidth: 340, margin: '0 auto 10px' }}>
                       {isVersionPause
                         ? `All timers and bids are frozen while players on an older version refresh${outdatedNamesList.length > 0 ? `: ${outdatedNamesList.join(', ')}` : '.'} The game resumes automatically once everyone is updated.`
-                        : 'Short break / timeout active — all countdown timers and bids are frozen at the exact same second for every player.'}
+                        : 'Short break / timeout active - all countdown timers and bids are frozen at the exact same second for every player.'}
                     </p>
                     {isVersionPause ? (
                       (availableUpdate || me?.isOutdated) ? (
@@ -2600,7 +2610,7 @@ function AuctionGameInner() {
                         </button>
                       ) : (
                         <div className="ag-muted-xs" style={{ color: '#fde68a', fontWeight: 700 }}>
-                          You are up to date — waiting for {outdatedNamesList.join(', ') || 'outdated player(s)'} to refresh...
+                          You are up to date - waiting for {outdatedNamesList.join(', ') || 'outdated player(s)'} to refresh...
                         </div>
                       )
                     ) : me?.isHost ? (
@@ -2801,7 +2811,7 @@ function AuctionGameInner() {
                           ? '✅ Your 12-player squad is complete.'
                           : p.isOverseas && (me.overseasCount || 0) >= (state.rules?.maxOverseas || 4)
                           ? `✈️ Overseas limit reached (${me.overseasCount}/${state.rules?.maxOverseas || 4} overseas players).`
-                          : `🔒 Purse ${formatINR(me.purse)} — ${formatINR(state.rules?.minReservePerSlot || 500)} × ${Math.max(0, (state.rules?.maxSquadSize || 12) - (me.squadCount || 0) - 1)} future slot${Math.max(0, (state.rules?.maxSquadSize || 12) - (me.squadCount || 0) - 1) === 1 ? '' : 's'} reserved (Max bid ${formatINR(me.maxBidAllowed)}).`}
+                          : `🔒 Purse ${formatINR(me.purse)} - ${formatINR(state.rules?.minReservePerSlot || 500)} × ${Math.max(0, (state.rules?.maxSquadSize || 12) - (me.squadCount || 0) - 1)} future slot${Math.max(0, (state.rules?.maxSquadSize || 12) - (me.squadCount || 0) - 1) === 1 ? '' : 's'} reserved (Max bid ${formatINR(me.maxBidAllowed)}).`}
                       </div>
                     )}
                   </div>
@@ -2898,8 +2908,8 @@ function AuctionGameInner() {
               <div className="ag-pause-banner">
                 <span>
                   {isVersionPause
-                    ? <>🔄 <strong>Game Paused for Update ({state.pauseInfo?.requiredVersion || state.appVersion})</strong> — waiting for <strong>{outdatedNamesList.join(', ') || 'players'}</strong> to refresh.</>
-                    : <>⏸ <strong>Game Paused by Host ({state.pauseInfo?.byTeamName || 'Creator'})</strong> — role timer is frozen.</>}
+                    ? <>🔄 <strong>Game Paused for Update ({state.pauseInfo?.requiredVersion || state.appVersion})</strong> - waiting for <strong>{outdatedNamesList.join(', ') || 'players'}</strong> to refresh.</>
+                    : <>⏸ <strong>Game Paused by Host ({state.pauseInfo?.byTeamName || 'Creator'})</strong> - role timer is frozen.</>}
                 </span>
                 {isVersionPause ? (
                   (availableUpdate || me?.isOutdated) && (
@@ -2916,7 +2926,7 @@ function AuctionGameInner() {
             )}
             <h2 style={{ margin: '8px 0 6px' }}>Select Captain, Wicketkeeper &amp; Impact Player</h2>
             <p className="ag-muted">
-              Choose your Captain, Wicketkeeper, and Impact Player within <strong>1m 30s</strong> — if time runs out, random players will be assigned automatically!
+              Choose your Captain, Wicketkeeper, and Impact Player within <strong>1m 30s</strong> - if time runs out, random players will be assigned automatically!
             </p>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
@@ -2929,11 +2939,11 @@ function AuctionGameInner() {
 
             {isSpectator ? (
               <div style={{ textAlign: 'center', color: '#7dd3fc', padding: '18px 0', fontWeight: 600 }}>
-                👁 Spectating — Managers are locking in Captain, Wicketkeeper &amp; Impact Player...
+                👁 Spectating - Managers are locking in Captain, Wicketkeeper &amp; Impact Player...
               </div>
             ) : me?.disqualified || (me?.squadCount || 0) < 12 ? (
               <div className="ag-error" style={{ margin: '18px 0' }}>
-                Your team drafted {me?.squadCount || 0}/12 players and is disqualified (full 12-player squad required — role selection locked).
+                Your team drafted {me?.squadCount || 0}/12 players and is disqualified (full 12-player squad required - role selection locked).
               </div>
             ) : me?.squad?.length > 0 ? (
               <div className="ag-role-grid">
@@ -2957,7 +2967,7 @@ function AuctionGameInner() {
                         );
                       })}
                     </select>
-                    <div className="ag-muted-xs" style={{ marginTop: 6 }}>{meLockedAuto ? '🎲 Time expired — assigned randomly.' : hint}</div>
+                    <div className="ag-muted-xs" style={{ marginTop: 6 }}>{meLockedAuto ? '🎲 Time expired - assigned randomly.' : hint}</div>
                   </div>
                 ))}
               </div>
@@ -3045,8 +3055,8 @@ function AuctionGameInner() {
             '',
             ...state.analysis.standings.map((s) => `#${s.rank} ${s.teamName}: ${s.totalScore}/${maxScore} (Avg ${s.averageScore})`)
           ];
-          if (mostExpensive) lines.push('', `💎 Top Buy: ${mostExpensive.player.name} — ${formatINR(mostExpensive.player.boughtPrice)} (${mostExpensive.team.name})`);
-          if (bestValue) lines.push(`🎯 Best Value: ${bestValue.player.name} — ${formatINR(bestValue.player.boughtPrice)} (${bestValue.team.name})`);
+          if (mostExpensive) lines.push('', `💎 Top Buy: ${mostExpensive.player.name} - ${formatINR(mostExpensive.player.boughtPrice)} (${mostExpensive.team.name})`);
+          if (bestValue) lines.push(`🎯 Best Value: ${bestValue.player.name} - ${formatINR(bestValue.player.boughtPrice)} (${bestValue.team.name})`);
           navigator.clipboard?.writeText(lines.join('\n'));
           setVerdictCopied(true);
           triggerHaptic(18);
@@ -3191,11 +3201,33 @@ function AuctionGameInner() {
                         {state.analysis.criteriaLabels.map(({ key, label }) => {
                           const val = t.scores[key] ?? 0;
                           const barCol = val >= 85 ? '#10b981' : val >= 70 ? '#fbbf24' : '#ef4444';
+                          const breakdown = t.scoreBreakdowns?.[key] || null;
                           return (
-                            <div key={key} className="ag-metric-box">
-                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: '#94a3b8' }}>
-                                <span>{label}</span>
-                                <strong style={{ color: '#f8fafc' }}>{val}</strong>
+                            <div
+                              key={key}
+                              className="ag-metric-box is-clickable"
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setInspectedMetric({ team: t, key, label, val, barCol, breakdown })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setInspectedMetric({ team: t, key, label, val, barCol, breakdown });
+                                }
+                              }}
+                              title={`Inspect ${label} score breakdown`}
+                            >
+                              <div className="ag-metric-head">
+                                <span className="ag-metric-label">{label}</span>
+                                <span className="ag-metric-right">
+                                  <strong style={{ color: '#f8fafc' }}>{val}</strong>
+                                  <span className="ag-metric-info-btn" aria-hidden="true">
+                                    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                      <line x1="8" y1="7" x2="8" y2="11.5" />
+                                      <circle cx="8" cy="4.4" r="0.9" fill="currentColor" stroke="none" />
+                                    </svg>
+                                  </span>
+                                </span>
                               </div>
                               <div className="ag-bar"><div className="ag-bar-fill" style={{ width: `${val}%`, background: barCol }} /></div>
                             </div>
@@ -3204,7 +3236,7 @@ function AuctionGameInner() {
                       </div>
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                        <div className="ag-muted-xs">{t.verdict}</div>
+                        <div className="ag-muted-xs">{t.verdict} <span style={{ color: '#64748b' }}>• Tap any metric (i) for full breakdown</span></div>
                         {squadList.length > 0 && (
                           <button
                             type="button"
@@ -3228,21 +3260,6 @@ function AuctionGameInner() {
                               </span>
                             );
                           })}
-                        </div>
-                      )}
-
-                      {!t.isWinner && t.postMortem && (
-                        <div className="ag-postmortem-box">
-                          <div className="ag-postmortem-row is-good">
-                            <span className="ag-pm-badge">WHAT WENT RIGHT</span>
-                            <span>{t.postMortem.wentRight}</span>
-                          </div>
-                          <div className="ag-postmortem-row is-loss">
-                            <span className="ag-pm-badge">
-                              {t.disqualified ? 'DISQUALIFIED' : `MISSED #1 BY ${t.postMortem.pointsBehind} PTS`}
-                            </span>
-                            <span>{t.postMortem.whyLost}</span>
-                          </div>
                         </div>
                       )}
 
@@ -3359,6 +3376,62 @@ function AuctionGameInner() {
               onClose={() => setModalTeamId(null)}
               onInspectPlayer={setInspectedPlayer}
             />
+          </div>
+        </div>
+      )}
+
+      {inspectedMetric && (
+        <div className="ag-modal-bg" style={{ zIndex: 96 }} onClick={() => setInspectedMetric(null)}>
+          <div className="ag-card ag-bd-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="ag-bd-header">
+              <div>
+                <div className="ag-tag" style={{ marginBottom: 4, color: inspectedMetric.team.color || '#38bdf8' }}>
+                  {inspectedMetric.team.teamName} (#{inspectedMetric.team.rank})
+                </div>
+                <h3 style={{ margin: 0, fontSize: '1.12rem' }}>{inspectedMetric.label}</h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="ag-bd-score-badge" style={{ borderColor: inspectedMetric.barCol, color: inspectedMetric.barCol }}>
+                  {inspectedMetric.val} / 100
+                </div>
+                <button type="button" className="ag-icon-btn" onClick={() => setInspectedMetric(null)} aria-label="Close">✕</button>
+              </div>
+            </div>
+
+            {inspectedMetric.team.disqualified ? (
+              <div className="ag-bd-tip is-warn" style={{ marginTop: 12 }}>
+                {inspectedMetric.team.verdict || `Disqualified - finished with ${inspectedMetric.team.squadCount}/12 players (all 12 required).`}
+              </div>
+            ) : inspectedMetric.breakdown ? (
+              <>
+                <p className="ag-bd-summary">{inspectedMetric.breakdown.summary}</p>
+                <div className="ag-bd-rows">
+                  {(inspectedMetric.breakdown.rows || []).map((row, idx) => {
+                    const isNeg = String(row.value).startsWith('-');
+                    const isZero = String(row.value) === '0' || String(row.value) === '+0';
+                    const isPos = String(row.value).startsWith('+') && !isZero;
+                    return (
+                      <div key={idx} className="ag-bd-row">
+                        <div className="ag-bd-row-main">
+                          <span className="ag-bd-row-label">{row.label}</span>
+                          <span className={`ag-bd-row-val ${isNeg ? 'is-neg' : isPos ? 'is-pos' : ''}`}>
+                            {row.value}
+                          </span>
+                        </div>
+                        {row.detail && <div className="ag-bd-row-detail">{row.detail}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+                {inspectedMetric.breakdown.tip && (
+                  <div className="ag-bd-tip">
+                    <strong>Insight:</strong> {inspectedMetric.breakdown.tip}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="ag-muted" style={{ marginTop: 12 }}>No breakdown data available for this room.</p>
+            )}
           </div>
         </div>
       )}
