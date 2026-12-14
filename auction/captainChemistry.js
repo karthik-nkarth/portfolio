@@ -51,6 +51,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     sky: { delta: { middleOrderBatting: 4 }, note: 'Unlocked 360 dominance for MI & India under Rohit' },
     krunal: { delta: { spinBowling: 3, middleOrderBatting: 2 }, note: '2017 Final POTM all-rounder under Rohit' },
     boult: { delta: { paceBowling: 4 }, note: 'First-over Powerplay wrecker under Rohit' },
+    mcclenaghan: { delta: { paceBowling: 3 }, note: '3x MI title-winning left-arm quick under Rohit' },
     dekock: { delta: { topOrderBatting: 3 }, note: 'Back-to-back MI title opener under Rohit' },
     simmons: { delta: { topOrderBatting: 3 }, note: '2014-15 MI title launchpad under Rohit' },
     tilak: { delta: { middleOrderBatting: 3 }, note: 'Clean left-hand core backed early by Rohit' },
@@ -132,6 +133,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     shakib: { delta: { spinBowling: 3, middleOrderBatting: 2 }, note: '2x KKR title spin-AR glue under Gambhir' },
     russell: { delta: { lowerOrderBatting: 3, paceBowling: 2 }, note: 'Backed into fearsome finisher role under Gambhir' },
     chawla: { delta: { spinBowling: 3 }, note: 'Title-winning leg-spin & final six under Gambhir' },
+    iqbal: { delta: { spinBowling: 3 }, note: 'KKR 2011-12 championship left-arm finger spinner under Gambhir' },
     ten_does: { delta: { middleOrderBatting: 2, fieldingQuality: 2 }, note: '2x KKR title utility impact under Gambhir' },
     ganguly: { delta: { topOrderBatting: -4 }, note: 'Leadership & batting-order friction around KKR transition' },
     gayle: { delta: { topOrderBatting: -3 }, note: 'Quiet early KKR spell before RCB explosion' },
@@ -155,7 +157,8 @@ const CAPTAIN_CHEMISTRY_MAP = {
   cummins: {
     head: { delta: { topOrderBatting: 4 }, note: 'Ultra-aggressive Travhishek assault under fellow Aussie Cummins' },
     abhishek: { delta: { topOrderBatting: 4 }, note: 'Unleashed fearless 172+ SR powerplay role under Cummins' },
-    klass: { delta: { middleOrderBatting: 4 }, note: 'Crushing middle-overs firepower under Cummins' },
+    klass: { delta: { middleOrderBatting: 3 }, note: 'Spin-crushing SRH middle-order powerhouse under Cummins' },
+    tye: { delta: { paceBowling: 2 }, note: 'Australian white-ball death-overs variation bowler with Cummins' },
     nitish_k: { delta: { middleOrderBatting: 3, paceBowling: 2 }, note: 'Emerging all-rounder breakthrough under Cummins' },
     natarajan: { delta: { paceBowling: 3 }, note: 'Death yorker resurgence in 2024 under Cummins' },
     bhuvi: { delta: { paceBowling: 3 }, note: 'Powerplay swing foil alongside Cummins' },
@@ -271,8 +274,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     symonds: { delta: { middleOrderBatting: 4, fieldingQuality: 2 }, note: '2009 Title & Australia World Cup MVP under Gilchrist' },
     rp_singh: { delta: { paceBowling: 4 }, note: '2009 Purple Cap 23 wickets under Gilchrist' },
     ojha_p: { delta: { spinBowling: 3 }, note: '2009/2010 wicket-taking spin surge under Gilchrist' },
-    marsh_s: { delta: { topOrderBatting: 3 }, note: 'KXIP opening pair chemistry with Gilchrist' },
-    hayden: { delta: { topOrderBatting: 4 }, note: 'Legendary Australia World Cup opening pair with Gilchrist' }
+    marsh_s: { delta: { topOrderBatting: 3 }, note: 'KXIP opening pair chemistry with Gilchrist' }
   },
   ganguly: {
     gayle: { delta: { topOrderBatting: -3 }, note: 'Underutilized early KKR spell before RCB surge' },
