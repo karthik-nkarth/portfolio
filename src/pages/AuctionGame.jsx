@@ -281,12 +281,10 @@ function PlayerRoleIcons({ player }) {
 }
 
 function summarizeLR(squad = []) {
-  const isFullBat = (x) => (x?.countsAsBatter !== undefined ? Boolean(x.countsAsBatter) : getPlayerStatFlags(x).showBat);
-  const isFullBowl = (x) => (x?.countsAsBowler !== undefined ? Boolean(x.countsAsBowler) : getPlayerStatFlags(x).showBowl);
-  const lhb = squad.filter((x) => isFullBat(x) && x.battingStyle === 'LHB').length;
-  const rhb = squad.filter((x) => isFullBat(x) && x.battingStyle === 'RHB').length;
-  const lArm = squad.filter((x) => isFullBowl(x) && /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
-  const rArm = squad.filter((x) => isFullBowl(x) && x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
+  const lhb = squad.filter((x) => getPlayerStatFlags(x).showBat && x.battingStyle === 'LHB').length;
+  const rhb = squad.filter((x) => getPlayerStatFlags(x).showBat && x.battingStyle === 'RHB').length;
+  const lArm = squad.filter((x) => getPlayerStatFlags(x).showBowl && /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
+  const rArm = squad.filter((x) => getPlayerStatFlags(x).showBowl && x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
   return { lhb, rhb, lArm, rArm };
 }
 

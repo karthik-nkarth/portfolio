@@ -20,7 +20,7 @@ const RAW_PLAYERS = [
   ['sky', 'Suryakumar Yadav', 'India', 'Modern Star', 'Batsman', 'Middle Order', 'None', 'RHB', 'Right-arm medium', 'Suryakumar_Yadav', '2022-26 Prime • 2025 MVP & 360 T20 Phenom', 179, 4581, 149.2, 33.68, 0, 0, 96, 86, 98, 82, 0, 0, 91, 0, 86, 97],
   ['buttler', 'Jos Buttler', 'England', 'Modern Star', 'Wicketkeeper', 'Top Order', 'None', 'RHB', 'None', 'Jos_Buttler', '2022 Prime • 863 Runs, 4 Centuries', 138, 4646, 150.3, 39.71, 0, 0, 96, 98, 86, 68, 0, 0, 88, 91, 88, 96],
 
-  ['sehwag', 'Virender Sehwag', 'India', 'Legend', 'Batsman', 'Top Order', 'Spin', 'RHB', 'Right-arm offbreak', 'Virender_Sehwag', '2011-14 Prime • Fearless Powerplay Blitz', 104, 2728, 159.4, 31.2, 6, 8.2, 92, 96, 70, 48, 0, 28, 83, 0, 80, 94],
+  ['sehwag', 'Virender Sehwag', 'India', 'Legend', 'Batsman', 'Top Order', 'Spin', 'RHB', 'Right-arm offbreak', 'Virender_Sehwag', '2011-14 Prime • Fearless Powerplay Blitz', 104, 2728, 159.4, 31.2, 6, 8.2, 92, 96, 70, 48, 0, 42, 83, 0, 80, 94],
   ['gilchrist', 'Adam Gilchrist', 'Australia', 'Legend', 'Wicketkeeper', 'Top Order', 'None', 'LHB', 'Right-arm offbreak', 'Adam_Gilchrist', '2009 Prime • MVP Captain & Keeper', 80, 2069, 144.8, 30.2, 0, 0, 90, 93, 72, 50, 0, 0, 86, 96, 94, 92],
   ['gambhir', 'Gautam Gambhir', 'India', 'Legend', 'Batsman', 'Top Order', 'None', 'LHB', 'Legbreak', 'Gautam_Gambhir', '2012-14 Prime • 2x Title Captain', 154, 4217, 130.5, 34.2, 0, 0, 89, 92, 76, 48, 0, 0, 86, 0, 96, 89],
   ['yuvraj', 'Yuvraj Singh', 'India', 'Legend', 'All-Rounder', 'Middle Order', 'Spin', 'LHB', 'Slow left-arm orthodox', 'Yuvraj_Singh', '2007-11 Prime • Six-Sixes Superstar', 132, 2750, 138, 29, 36, 7.45, 88, 68, 92, 82, 0, 74, 92, 0, 78, 93],

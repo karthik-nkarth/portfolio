@@ -456,8 +456,14 @@ function advanceTimeIfNeeded(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_M
 }
 
 function assignBattingSlots(battingContributors, partTimeBatters = []) {
-  const isLeftBat = (p) => p.battingStyle === 'LHB' && (p.ratings.batting || 0) >= 62;
-  const isRightBat = (p) => p.battingStyle === 'RHB' && (p.ratings.batting || 0) >= 62;
+  const isLeftBat = (p) => {
+    const c = classifyPlayerCapabilities(p);
+    return (c.countsAsBatter || c.isPartTimeBatter) && p.battingStyle === 'LHB';
+  };
+  const isRightBat = (p) => {
+    const c = classifyPlayerCapabilities(p);
+    return (c.countsAsBatter || c.isPartTimeBatter) && p.battingStyle === 'RHB';
+  };
 
   const fitFactor = (p, targetZone) => {
     const nat = p.battingPosition || 'Middle Order';
@@ -557,11 +563,17 @@ function assignBattingSlots(battingContributors, partTimeBatters = []) {
   ptLowDepthBonus = Math.min(3, ptLowDepthBonus);
 
   const topHasLR = topSlots.some(isLeftBat) && topSlots.some(isRightBat);
-  const midLowPool = [...midSlots, ...lowSlots];
+  const midLowPool = [...midSlots, ...lowSlots, ...partTimeBatters];
   const midLowHasLR = midLowPool.some(isLeftBat) && midLowPool.some(isRightBat);
 
-  const lhbCount = battingContributors.filter((p) => p.battingStyle === 'LHB' && (p.ratings?.batting || 0) >= 68).length;
-  const rhbCount = battingContributors.filter((p) => p.battingStyle === 'RHB' && (p.ratings?.batting || 0) >= 68).length;
+  // L/R hand count includes BOTH full batters AND Part-Timer: Batsman players equally (1/1)
+  const batHandById = new Map();
+  for (const p of [...battingContributors, ...partTimeBatters]) {
+    if (p?.id && !batHandById.has(p.id)) batHandById.set(p.id, p);
+  }
+  const allBatHandPlayers = Array.from(batHandById.values());
+  const lhbCount = allBatHandPlayers.filter((p) => isLeftBat(p)).length;
+  const rhbCount = allBatHandPlayers.filter((p) => isRightBat(p)).length;
 
   const avgField = (arr, fn) => arr.length ? arr.reduce((s, x) => s + fn(x), 0) / arr.length : 0;
   const topAvgSR = avgField(topSlots, (p) => Number(p.stats?.strikeRate || 0));
@@ -882,12 +894,9 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   }
   const ptBowlers = Array.from(ptById.values());
   const ptBowlersCount = ptBowlers.length;
-  const fullCoveredOvers = Math.min(20, capableCount * 4);
-  const ptCoveredOvers = fullCoveredOvers < 20 ? Math.min(20 - fullCoveredOvers, ptBowlersCount * 2) : 0;
-  const coveredOvers = Math.min(20, fullCoveredOvers + ptCoveredOvers);
-  const partTimerOvers = Math.max(0, 20 - fullCoveredOvers);
+  const coveredOvers = Math.min(20, capableCount * 4);
+  const partTimerOvers = Math.max(0, 20 - coveredOvers);
   const hasSixthOption = capableCount >= 6;
-  const hasPtSixthOption = !hasSixthOption && capableCount >= 5 && ptBowlersCount >= 1;
 
   const avgEconOf = (arr) => {
     const valid = arr.map((p) => Number(p.stats?.economy || 0)).filter((e) => e > 0 && e < 18);
@@ -922,18 +931,21 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const ppAdjustment = ppPacersCount >= 2 ? 5 : ppPacersCount === 1 ? 1 : pacers.length > 0 ? -8 : 0;
   const deathAdjustment = deathPacersCount >= 2 ? 6 : deathPacersCount === 1 ? 2 : pacers.length > 0 ? -9 : 0;
 
-  const paceHasLR = pacers.some(isLeftArm) && pacers.some(isRightArm);
-  const paceArmBonus = paceHasLR ? 5 : 0;
+  // L/R bowling arm variety treats BOTH full bowlers & Part-Timer: Bowler equally (1/1)
+  const allPaceArmPool = [...pacers, ...ptPacers];
+  const allSpinArmPool = [...spinners, ...ptSpinners];
+  const paceHasLR = allPaceArmPool.some(isLeftArm) && allPaceArmPool.some(isRightArm);
+  const paceArmBonus = paceHasLR && pacers.length > 0 ? 5 : 0;
   const paceShortagePenalty = pacers.length === 1 ? -14 : pacers.length === 0 ? -25 : 0;
   const paceOversDeficitPenalty = partTimerOvers > 0 && pacers.length <= 2 ? -Math.min(6, partTimerOvers / 2) : 0;
 
-  // Spin unit checks (before part-time overlay)
+  // Spin unit checks (L/R arm counts full + part-timer 1/1)
   const leadSpinControl = spinners.some((p) => {
     const bsr = getBowlingStrikeRate(p);
     return (p.ratings?.spinBowling || 0) >= 86 && (((p.stats?.economy || 99) <= 7.85 && (bsr === 0 || bsr <= 24.5)) || (bsr > 0 && bsr <= 19.5 && (p.stats?.economy || 99) <= 8.2));
   }) ? 3 : 0;
-  const spinHasLR = spinners.some(isLeftArm) && spinners.some(isRightArm);
-  const spinArmBonus = spinHasLR ? 5 : 0;
+  const spinHasLR = allSpinArmPool.some(isLeftArm) && allSpinArmPool.some(isRightArm);
+  const spinArmBonus = spinHasLR && spinners.length > 0 ? 5 : 0;
   const hasWristOrMystery = spinners.some((p) => /legbreak|wrist|mystery|googly/i.test(p.bowlingStyle || ''));
   const hasFingerOrOrtho = spinners.some((p) => /offbreak|orthodox/i.test(p.bowlingStyle || ''));
   const spinStyleBonus = hasWristOrMystery && hasFingerOrOrtho ? 3 : 0;
@@ -977,12 +989,6 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
     }
     unitPtAdj += Math.max(-2, Math.min(3, depthPts));
 
-    const ptAddsLeftRight = !hasLR && mainList.length > 0 && (
-      (mainList.some(isLeftArm) && ptList.some(isRightArm)) ||
-      (mainList.some(isRightArm) && ptList.some(isLeftArm))
-    );
-    const armHalfBonus = ptAddsLeftRight ? 2 : 0;
-
     let styleHalfBonus = 0;
     if (isSpinUnit && !hasStyleBonus && mainList.length > 0) {
       const ptHasWrist = ptList.some((p) => /legbreak|wrist|mystery|googly/i.test(p.bowlingStyle || ''));
@@ -991,13 +997,11 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
         styleHalfBonus = 2;
       }
     }
-    if (armHalfBonus > 0) details.push('50% L/R arm angle cover (+2)');
     if (styleHalfBonus > 0) details.push('50% Wrist+Finger spin variety (+2)');
 
     return {
-      totalAdj: unitPtAdj + armHalfBonus + styleHalfBonus,
+      totalAdj: unitPtAdj + styleHalfBonus,
       unitPtAdj,
-      armHalfBonus,
       styleHalfBonus,
       details
     };
@@ -1053,12 +1057,9 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
     spinnersCount: spinners.length,
     capableCount,
     ptBowlersCount,
-    fullCoveredOvers,
-    ptCoveredOvers,
     coveredOvers,
     partTimerOvers,
     hasSixthOption,
-    hasPtSixthOption,
     ppPacersCount,
     deathPacersCount,
     paceHasLR,
@@ -1189,13 +1190,13 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
   if (batFit.midLowHasLR) batComboPts += 4;
   batComboPts = Math.min(50, batComboPts);
 
-  const paceArmPts = bowlFit.paceHasLR ? 25 : bowlFit.pacePt.armHalfBonus > 0 ? 17 : bowlFit.pacersCount > 0 ? 10 : 0;
-  const spinArmPts = bowlFit.spinHasLR ? 25 : bowlFit.spinPt.armHalfBonus > 0 ? 17 : bowlFit.spinnersCount > 0 ? 10 : 0;
+  // L/R Combo counts BOTH full-timers & part-timers equally (1/1) for batting & bowling hand balance
+  const paceArmPts = bowlFit.paceHasLR ? 25 : (bowlFit.pacersCount + bowlFit.ptPacers.length) > 0 ? 10 : 0;
+  const spinArmPts = bowlFit.spinHasLR ? 25 : (bowlFit.spinnersCount + bowlFit.ptSpinners.length) > 0 ? 10 : 0;
   const lrCombination = Math.min(100, batComboPts + paceArmPts + spinArmPts);
 
-  // 20-Over Team Balance (100 pts max): positional fit, 20-over coverage, unit avg economy, pace/spin & phase equilibrium
-  const sixthOptionPts = bowlFit.hasSixthOption ? 3 : bowlFit.hasPtSixthOption ? 2 : 0;
-  const oversScore = (bowlFit.coveredOvers / 20) * 17 + sixthOptionPts;
+  // 20-Over Team Balance (100 pts max): strictly primary bowlers & full batting positional structure
+  const oversScore = (bowlFit.coveredOvers / 20) * 17 + (bowlFit.hasSixthOption ? 3 : 0);
   const mixScore =
     bowlFit.pacersCount >= 2 && bowlFit.spinnersCount >= 2
       ? 10
@@ -1490,8 +1491,8 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       { label: 'Batting LHB/RHB Balance', value: `${batComboPts - (batFit.topHasLR ? 4 : 0) - (batFit.midLowHasLR ? 4 : 0)}/42`, detail: `${batFit.lhbCount} LHB / ${batFit.rhbCount} RHB (>=3 of each earns max 42)` },
       { label: 'Top-Order L/R Pairing', value: batFit.topHasLR ? '+4' : '0', detail: batFit.topHasLR ? 'Both LHB and RHB in Top Order' : 'Single hand in Top Order (misses +4)' },
       { label: 'Middle/Lower L/R Pairing', value: batFit.midLowHasLR ? '+4' : '0', detail: batFit.midLowHasLR ? 'Both LHB and RHB in Mid/Lower' : 'Single hand in Mid/Lower (misses +4)' },
-      { label: 'Pace L/R Arm Variation', value: `${paceArmPts}/25`, detail: bowlFit.paceHasLR ? 'Left-arm + Right-arm pace present' : bowlFit.pacePt.armHalfBonus > 0 ? 'Opposite arm covered via Part-Time Pace (50% = 17/25)' : 'Missing Left/Right pace pair (25 max)' },
-      { label: 'Spin L/R Arm Variation', value: `${spinArmPts}/25`, detail: bowlFit.spinHasLR ? 'Left-arm + Right-arm spin present' : bowlFit.spinPt.armHalfBonus > 0 ? 'Opposite arm covered via Part-Time Spin (50% = 17/25)' : 'Missing Left/Right spin pair (25 max)' }
+      { label: 'Pace L/R Arm Variation', value: `${paceArmPts}/25`, detail: bowlFit.paceHasLR ? 'Left-arm + Right-arm pace present (Full + PT counted equally)' : 'Missing Left/Right pace pair (25 max)' },
+      { label: 'Spin L/R Arm Variation', value: `${spinArmPts}/25`, detail: bowlFit.spinHasLR ? 'Left-arm + Right-arm spin present (Full + PT counted equally)' : 'Missing Left/Right spin pair (25 max)' }
     ];
     const lrMissing = [];
     if (Math.min(batFit.lhbCount, batFit.rhbCount) < 3) lrMissing.push('more balanced LHB/RHB batting');
@@ -1506,7 +1507,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     // Overall Balance breakdown
     const balChem = chemFor('overallBalance');
     const balRows = [
-      { label: '20-Over Bowling Coverage', value: `${Math.round(oversScore)}/20`, detail: `${bowlFit.capableCount} primary bowlers (${bowlFit.fullCoveredOvers} overs)${bowlFit.ptCoveredOvers > 0 ? ` + ${bowlFit.ptBowlersCount} part-timer (${bowlFit.ptCoveredOvers} overs)` : ''}${bowlFit.hasSixthOption ? ' (+3 6th option)' : bowlFit.hasPtSixthOption ? ' (+2 PT 6th option)' : ''}` },
+      { label: '20-Over Bowling Coverage', value: `${Math.round(oversScore)}/20`, detail: `${bowlFit.capableCount} capable bowlers covering ${bowlFit.coveredOvers}/20 overs${bowlFit.hasSixthOption ? ' (+3 6th option)' : ''}` },
       { label: 'Pace + Spin Mix', value: `${mixScore}/10`, detail: `${bowlFit.pacersCount} Pacers + ${bowlFit.spinnersCount} Spinners (2+ of each = 10)` },
       { label: 'Batting Slot & Phase Fit', value: signedPts(positionCoverageScore), detail: `Natural ${batFit.naturalTopCount} Top / ${batFit.naturalMidCount} Mid / ${batFit.naturalLowCount} Low; PP=${bowlFit.ppPacersCount}, Death=${bowlFit.deathPacersCount}` },
       { label: 'All-Bowler Econ & Strike Rate', value: signedPts(bowlFit.allEconAdj + bowlFit.allBsrAdj), detail: `All ${bowlFit.capableCount} bowlers avg ${bowlFit.avgAllEcon} Econ (${signedPts(bowlFit.allEconAdj)}), ${bowlFit.avgAllStrikeRate || '-'} B.SR (${signedPts(bowlFit.allBsrAdj)})` },
