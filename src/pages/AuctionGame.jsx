@@ -1520,9 +1520,10 @@ function AuctionGameInner() {
     }
   }
 
-  // Real-time SSE stream for near-0ms updates on persistent Node servers; auto-closes within 1.6s if buffered/serverless so mobile sockets stay free
+  // Real-time SSE stream for near-0ms updates on persistent Node servers (skipped on serverless prod where it closes at 1.6s and wastes DB listeners)
   useEffect(() => {
-    if (!roomId || !teamId || state?.phase === 'ANALYZED' || typeof EventSource === 'undefined') return;
+    const isLocalNode = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+    if (!isLocalNode || !roomId || !teamId || state?.phase === 'ANALYZED' || typeof EventSource === 'undefined') return;
     let alive = true;
     let receivedFirst = false;
     const es = new EventSource(`/api/auction/stream?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&cv=${encodeURIComponent(APP_VERSION)}`);
@@ -1652,17 +1653,17 @@ function AuctionGameInner() {
       let waitMs = customMs;
       if (waitMs == null) {
         if (liveSocketActive) {
-          waitMs = 2500;
+          waitMs = 8000;
         } else if (cur?.paused) {
-          waitMs = 3500;
+          waitMs = 4000;
         } else if (curPhase === 'AUCTION') {
           const dl = getActiveDeadlineMs();
           const msLeft = dl ? dl - Date.now() : 99999;
-          waitMs = msLeft <= 2600 ? 550 : 900;
+          waitMs = msLeft <= 2600 ? 750 : 1200;
         } else if (curPhase === 'PRE_START' || curPhase === 'LOT_RESULT') {
-          waitMs = 1100;
+          waitMs = 1400;
         } else {
-          waitMs = 2200;
+          waitMs = 2500;
         }
       }
       timerId = setTimeout(() => runPoll(false), waitMs);
@@ -1781,28 +1782,6 @@ function AuctionGameInner() {
       if (boundaryId) clearTimeout(boundaryId);
     };
   }, [roomId, teamId, state?.phase === 'ANALYZED', liveSocketActive]);
-
-  // Reactive boundary wakeup whenever countdown deadline updates (including PRE_START 3s gate)
-  useEffect(() => {
-    if (!roomId || !teamId || !state || state.paused || state.phase === 'ANALYZED') return;
-    const d = deadlinesRef.current;
-    const dl = state.phase === 'PRE_START'
-      ? d.startingDeadline
-      : state.phase === 'AUCTION'
-      ? (state.timerEndsAt ? d.bidDeadline : d.idleDeadline)
-      : state.phase === 'LOT_RESULT'
-      ? d.lotResultDeadline
-      : state.phase === 'ROLE_SELECTION'
-      ? d.roleDeadline
-      : null;
-    if (!dl) return;
-    const waitMs = Math.max(30, dl - Date.now() + 100 + Math.floor(Math.random() * 100));
-    if (waitMs > 120000) return;
-    const id = setTimeout(() => {
-      if (!document.hidden) fetchStateNow(true);
-    }, waitMs);
-    return () => clearTimeout(id);
-  }, [roomId, teamId, state?.version, state?.phase, state?.lotNumber, state?.startingEndsAt, state?.timerEndsAt, state?.idleEndsAt, state?.lotResultEndsAt]);
 
   // Pre-stash current + next 2 compressed cards (~6KB each from Firebase) & signal Ready once loaded in PRE_START
   useEffect(() => {

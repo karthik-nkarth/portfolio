@@ -2477,7 +2477,6 @@ export function createAuctionService(getDb, options = {}) {
             await db.collection(COLLECTION).doc(candidateId).set(candidate);
           }
           room = candidate;
-          ensureListener(db, candidateId);
           break;
         } catch (err) {
           if (err?.code === 6) continue;
@@ -3097,8 +3096,18 @@ export function createAuctionService(getDb, options = {}) {
 
     let room = null;
     const cached = roomCache.get(roomId);
-    // Warm cache (700ms) lets staggered multi-player polls share 1 read cleanly; bypassed on fresh=1 or newer clientVersion
-    const maxCacheAgeMs = fresh ? 0 : 700;
+    const hasDueDeadline = (r, t) => Boolean(
+      r &&
+      !r.paused &&
+      ((r.phase === 'PRE_START' && r.startingEndsAt && t >= r.startingEndsAt) ||
+      (r.phase === 'AUCTION' && ((r.timerEndsAt && t >= r.timerEndsAt + BID_GRACE_MS) || (!r.timerEndsAt && r.highestBid === null && r.idleEndsAt && t >= r.idleEndsAt + BID_GRACE_MS))) ||
+      (r.phase === 'LOT_RESULT' && r.lotResultEndsAt && t >= r.lotResultEndsAt) ||
+      (r.phase === 'ROLE_SELECTION' && r.roleSelectionEndsAt && t >= r.roleSelectionEndsAt))
+    );
+    // Warm cache lets staggered multi-player polls share 1 read; even fresh=1 reuses a sub-450ms warm read unless a timer deadline just fired
+    const maxCacheAgeMs = fresh
+      ? (cached && !hasDueDeadline(cached.room, now) ? 450 : 0)
+      : 1100;
     const cacheFreshEnough = Boolean(
       cached &&
       now - cached.cachedAt < maxCacheAgeMs &&
@@ -3131,12 +3140,7 @@ export function createAuctionService(getDb, options = {}) {
       return { error: 'Room expired due to inactivity.', status: 404, expired: true };
     }
     const needsVersionSync = needsVersionSyncCheck(room, teamId, reportedVer);
-    const needsTimeAdvance =
-      !room.paused &&
-      ((room.phase === 'PRE_START' && room.startingEndsAt && now >= room.startingEndsAt) ||
-      (room.phase === 'AUCTION' && ((room.timerEndsAt && now >= room.timerEndsAt + BID_GRACE_MS) || (!room.timerEndsAt && room.highestBid === null && room.idleEndsAt && now >= room.idleEndsAt + BID_GRACE_MS))) ||
-      (room.phase === 'LOT_RESULT' && room.lotResultEndsAt && now >= room.lotResultEndsAt) ||
-      (room.phase === 'ROLE_SELECTION' && room.roleSelectionEndsAt && now >= room.roleSelectionEndsAt));
+    const needsTimeAdvance = hasDueDeadline(room, now);
 
     if (needsTimeAdvance || needsVersionSync) {
       const txKey = needsVersionSync ? `${roomId}:${teamId || 'sync'}` : roomId;

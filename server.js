@@ -145,6 +145,7 @@ app.get('/api/approve-review', async (req, res) => {
     }
 
     await reviewRef.update({ status: 'accepted' });
+    reviewsCache = null;
     res.send('<div style="font-family:sans-serif; text-align:center; padding:50px;"><h1 style="color:green;">Review Accepted & Published!</h1><p>The review is now live on your portfolio.</p></div>');
   } catch (e) {
     res.status(500).send('<h1>Error approving review</h1>');
@@ -165,15 +166,23 @@ app.get('/api/ignore-review', async (req, res) => {
     }
 
     await reviewRef.update({ status: 'ignored' });
+    reviewsCache = null;
     res.send('<div style="font-family:sans-serif; text-align:center; padding:50px;"><h1 style="color:red;">Review Ignored.</h1><p>It has been rejected and will not appear on the website.</p></div>');
   } catch (e) {
     res.status(500).send('<h1>Error ignoring review</h1>');
   }
 });
 
+let reviewsCache = null;
+const REVIEWS_CACHE_TTL_MS = 15 * 60 * 1000;
+
 // Get Public Reviews
 app.get('/api/reviews', async (req, res) => {
   try {
+    if (reviewsCache && Date.now() - reviewsCache.fetchedAt < REVIEWS_CACHE_TTL_MS) {
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=900, stale-while-revalidate=900');
+      return res.json(reviewsCache.items);
+    }
     if (!db) return res.status(500).json({ error: 'Database not configured' });
 
     const snapshot = await db.collection('reviews').where('status', '==', 'accepted').get();
@@ -181,7 +190,8 @@ app.get('/api/reviews', async (req, res) => {
     snapshot.forEach(doc => {
       publicReviews.push(doc.data());
     });
-    
+    reviewsCache = { items: publicReviews, fetchedAt: Date.now() };
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=900, stale-while-revalidate=900');
     res.json(publicReviews);
   } catch (e) {
     console.error(e);

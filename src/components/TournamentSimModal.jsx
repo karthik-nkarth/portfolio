@@ -108,7 +108,7 @@ export default function TournamentSimModal({
                 {season.awards.orangeCap && (
                   <div className="ag-season-award-card is-orange">
                     <img
-                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.orangeCap.playerId)}?v=6`}
+                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.orangeCap.playerId)}?v=8`}
                       alt={season.awards.orangeCap.name}
                       className="ag-season-award-img"
                     />
@@ -124,7 +124,7 @@ export default function TournamentSimModal({
                 {season.awards.purpleCap && (
                   <div className="ag-season-award-card is-purple">
                     <img
-                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.purpleCap.playerId)}?v=6`}
+                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.purpleCap.playerId)}?v=8`}
                       alt={season.awards.purpleCap.name}
                       className="ag-season-award-img"
                     />
@@ -140,7 +140,7 @@ export default function TournamentSimModal({
                 {season.awards.playerOfTournament && (
                   <div className="ag-season-award-card is-mvp">
                     <img
-                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.playerOfTournament.playerId)}?v=6`}
+                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.playerOfTournament.playerId)}?v=8`}
                       alt={season.awards.playerOfTournament.name}
                       className="ag-season-award-img"
                     />

@@ -173,9 +173,8 @@ export function createAuctionRouter(getDb) {
   router.get('/player-stats/:id', async (req, res) => {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) return res.status(404).json({ ok: false, error: 'Player not found' });
-    const card = await getCachedMasterCard(getDb, player);
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
-    res.json({ ok: true, id: player.id, source: card?.updatedAt ? 'firebase-card' : 'database', stats: card?.stats || player.stats });
+    res.json({ ok: true, id: player.id, source: 'database', stats: player.stats });
   });
 
   router.post('/create', async (req, res) => {
