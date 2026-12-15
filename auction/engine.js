@@ -699,10 +699,8 @@ export function classifyPlayerCapabilities(player) {
   const isPartTimeBatter =
     !countsAsBatter &&
     countsAsBowler &&
-    batRating >= 35 &&
-    lowRating >= 45 &&
-    runs >= 180 &&
-    sr >= 110;
+    ((batRating >= 38 && lowRating >= 48) ||
+      (batRating >= 35 && lowRating >= 45 && runs >= 180 && sr >= 110));
 
   return { countsAsBatter, countsAsBowler, isPartTimeBowler, isPartTimeBatter, bestBowl };
 }
