@@ -18,7 +18,7 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
           framer: ['framer-motion'],
-          firebase: ['firebase/app', 'firebase/firestore', 'firebase/auth', 'firebase/storage']
+          firebase: ['firebase/app', 'firebase/database', 'firebase/firestore', 'firebase/auth', 'firebase/storage']
         }
       }
     }

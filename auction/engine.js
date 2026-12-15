@@ -1976,8 +1976,71 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
 }
 
 export function createAuctionService(getDb, options = {}) {
+  const getRtdb = typeof options.getRtdb === 'function' ? options.getRtdb : () => null;
   const finishedExpireMs = options.finishedExpireMs ?? IDLE_EXPIRE_FINISHED_MS;
   const roleSelectionTimerMs = options.roleSelectionTimerMs ?? ROLE_SELECTION_TIMER_MS;
+
+  const toArr = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
+  function normalizeRtdbRoom(raw) {
+    if (!raw || typeof raw !== 'object') return raw;
+    const teams = toArr(raw.teams).filter(Boolean).map((t) => ({
+      ...t,
+      isHost: Boolean(t.isHost),
+      quit: Boolean(t.quit),
+      disqualified: Boolean(t.disqualified),
+      purse: t.purse ?? STARTING_PURSE,
+      overseasCount: t.overseasCount ?? 0,
+      currentLotBid: t.currentLotBid ?? null,
+      currentLotStep: t.currentLotStep ?? null,
+      currentLotBidSeq: t.currentLotBidSeq ?? 0,
+      squad: toArr(t.squad),
+      roles: t.roles
+        ? { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false, ...t.roles }
+        : { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: false }
+    }));
+    const pauseInfo = raw.pauseInfo
+      ? {
+          ...raw.pauseInfo,
+          remainingStartMs: raw.pauseInfo.remainingStartMs ?? null,
+          remainingIdleMs: raw.pauseInfo.remainingIdleMs ?? null,
+          remainingBidMs: raw.pauseInfo.remainingBidMs ?? null,
+          remainingLotResultMs: raw.pauseInfo.remainingLotResultMs ?? null,
+          remainingRoleMs: raw.pauseInfo.remainingRoleMs ?? null,
+          outdatedTeamIds: toArr(raw.pauseInfo.outdatedTeamIds),
+          outdatedNames: toArr(raw.pauseInfo.outdatedNames)
+        }
+      : null;
+    return {
+      ...raw,
+      round: raw.round ?? 1,
+      lotIndex: raw.lotIndex ?? -1,
+      paused: Boolean(raw.paused),
+      unsoldRecorded: Boolean(raw.unsoldRecorded),
+      currentPlayerId: raw.currentPlayerId ?? null,
+      highestBid: raw.highestBid ?? null,
+      highestBidderId: raw.highestBidderId ?? null,
+      bidCount: raw.bidCount ?? 0,
+      idleEndsAt: raw.idleEndsAt ?? null,
+      timerEndsAt: raw.timerEndsAt ?? null,
+      lotResultEndsAt: raw.lotResultEndsAt ?? null,
+      startingEndsAt: raw.startingEndsAt ?? null,
+      roleSelectionEndsAt: raw.roleSelectionEndsAt ?? null,
+      finishedAt: raw.finishedAt ?? null,
+      expiresAt: raw.expiresAt ?? null,
+      lastLotOutcome: raw.lastLotOutcome ?? null,
+      analysis: raw.analysis ?? null,
+      poolIds: toArr(raw.poolIds),
+      unsoldIds: toArr(raw.unsoldIds),
+      presentedIds: toArr(raw.presentedIds),
+      readyTeamIds: toArr(raw.readyTeamIds),
+      skippedTeamIds: toArr(raw.skippedTeamIds),
+      bidHistory: toArr(raw.bidHistory),
+      recentActionIds: toArr(raw.recentActionIds),
+      recentOutcomes: toArr(raw.recentOutcomes),
+      pauseInfo,
+      teams
+    };
+  }
   const roomCache = new Map();
   const roomListeners = new Map();
   const roomStreams = new Map();
@@ -2077,6 +2140,14 @@ export function createAuctionService(getDb, options = {}) {
 
   async function deleteRoomCompletely(db, roomId) {
     evictLocalRoom(roomId);
+    const rtdb = getRtdb();
+    if (rtdb) {
+      await Promise.allSettled([
+        rtdb.remove(`${COLLECTION}/${roomId}`),
+        rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)
+      ]).catch(() => {});
+      return;
+    }
     if (db && Date.now() >= quotaCooldownUntil) {
       try {
         await Promise.allSettled([
@@ -2095,23 +2166,61 @@ export function createAuctionService(getDb, options = {}) {
   );
   const lastLivePulseSig = new Map();
 
-  async function mirrorLivePulse(db, room) {
-    if (!livePushEnabled || !db || !room?.roomId || Date.now() < quotaCooldownUntil) return;
+  function buildLivePulsePayload(room) {
     const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
-    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}`;
+    const curLotBids = {};
+    for (const t of room.teams || []) {
+      if (t.currentLotBid != null || t.currentLotStep != null || t.currentLotBidSeq) {
+        curLotBids[t.id] = [t.currentLotBid ?? null, t.currentLotStep ?? null, t.currentLotBidSeq || 0];
+      }
+    }
+    const activeTeamsCount = (room.teams || []).filter((t) => !t.quit).length;
+    const confirmedRolesCount = (room.teams || []).filter((t) => !t.quit && !t.disqualified && t.roles?.confirmed).length;
+    return {
+      v: room.version || 1,
+      p: room.phase,
+      l: lotNum,
+      tc: activeTeamsCount,
+      rc: confirmedRolesCount,
+      hb: room.highestBid ?? null,
+      hbi: room.highestBidderId || null,
+      bc: room.bidCount || 0,
+      mi: getMinIncrementForBidCount(room.bidCount || 0),
+      pz: Boolean(room.paused),
+      pi: room.paused && room.pauseInfo ? room.pauseInfo : null,
+      se: room.startingEndsAt || null,
+      ie: room.idleEndsAt || null,
+      te: room.timerEndsAt || null,
+      le: room.lotResultEndsAt || null,
+      re: room.roleSelectionEndsAt || null,
+      rd: room.readyTeamIds || [],
+      sk: room.skippedTeamIds || [],
+      bh: (room.bidHistory || []).slice(-8),
+      cb: curLotBids,
+      upd: Date.now()
+    };
+  }
+
+  async function mirrorLivePulse(db, room) {
+    if (!room?.roomId) return;
+    const rtdb = getRtdb();
+    const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
+    const activeTeamsCount = (room.teams || []).filter((t) => !t.quit).length;
+    const confirmedRolesCount = (room.teams || []).filter((t) => !t.quit && !t.disqualified && t.roles?.confirmed).length;
+    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}|${(room.skippedTeamIds || []).length}|${(room.readyTeamIds || []).length}|${activeTeamsCount}|${confirmedRolesCount}`;
     if (lastLivePulseSig.get(room.roomId) === sig) return;
     lastLivePulseSig.set(room.roomId, sig);
+
+    if (rtdb) {
+      try {
+        await rtdb.set(`${LIVE_COLLECTION}/${room.roomId}`, buildLivePulsePayload(room));
+      } catch {}
+      return;
+    }
+
+    if (!livePushEnabled || !db || Date.now() < quotaCooldownUntil) return;
     try {
-      await db.collection(LIVE_COLLECTION).doc(room.roomId).set({
-        v: room.version || 1,
-        p: room.phase,
-        l: lotNum,
-        hb: room.highestBid ?? null,
-        hbi: room.highestBidderId || null,
-        bc: room.bidCount || 0,
-        pz: Boolean(room.paused),
-        upd: Date.now()
-      });
+      await db.collection(LIVE_COLLECTION).doc(room.roomId).set(buildLivePulsePayload(room));
     } catch {}
   }
 
@@ -2119,6 +2228,25 @@ export function createAuctionService(getDb, options = {}) {
     const now = Date.now();
     for (const [id, r] of memoryRooms.entries()) {
       if (r.expiresAt && now >= r.expiresAt) evictLocalRoom(id);
+    }
+    const rtdb = getRtdb();
+    if (rtdb) {
+      if (now - lastSweepAt < SWEEP_INTERVAL_MS) return;
+      lastSweepAt = now;
+      try {
+        const expiredIds = await rtdb.queryExpiredKeys(COLLECTION, now, 20);
+        if (!expiredIds || expiredIds.length === 0) return;
+        await Promise.allSettled(
+          expiredIds.map((id) => {
+            evictLocalRoom(id);
+            return Promise.allSettled([
+              rtdb.remove(`${COLLECTION}/${id}`),
+              rtdb.remove(`${LIVE_COLLECTION}/${id}`)
+            ]);
+          })
+        );
+      } catch {}
+      return;
     }
     if (!db || now < quotaCooldownUntil || now - lastSweepAt < SWEEP_INTERVAL_MS) return;
     lastSweepAt = now;
@@ -2268,8 +2396,9 @@ export function createAuctionService(getDb, options = {}) {
   async function runRoomTx(roomId, mutator, txOpts = {}) {
     return enqueueRoomWrite(roomId, async () => {
       const db = getDb();
+      const rtdb = getRtdb();
       const now = Date.now();
-      if (!db) {
+      if (!db && !rtdb) {
         const room = memoryRooms.get(roomId);
         if (!room) return { error: 'Room not found.', status: 404 };
         if (room.expiresAt && now >= room.expiresAt) {
@@ -2295,6 +2424,88 @@ export function createAuctionService(getDb, options = {}) {
         cacheRoom(room);
         if (triggerRecord) await persistUnsoldStats(null, room);
         return { room };
+      }
+
+      if (rtdb) {
+        const path = `${COLLECTION}/${roomId}`;
+        const runCasAttempt = async () => {
+          const got = await rtdb.getWithEtag(path);
+          if (!got.exists) return { error: 'Room not found.', status: 404 };
+          const room = normalizeRtdbRoom(got.data);
+          if (room.expiresAt && Date.now() >= room.expiresAt) {
+            await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
+            evictLocalRoom(roomId);
+            return { error: 'Room expired due to inactivity.', status: 404, expired: true };
+          }
+          const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
+          const res = mutator(room);
+          if (res?.error) {
+            if (timeChanged) {
+              refreshExpiry(room);
+              await rtdb.putWithEtag(path, room, got.etag).catch(() => {});
+              cacheRoom(room);
+              await mirrorLivePulse(db, room);
+            }
+            return res;
+          }
+          if (res?.deleteRoom) {
+            await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
+            evictLocalRoom(roomId);
+            return { deleted: true };
+          }
+          let triggerRecord = false;
+          if ((room.phase === 'ROLE_SELECTION' || room.phase === 'ANALYZED') && !room.unsoldRecorded) {
+            room.unsoldRecorded = true;
+            triggerRecord = true;
+          }
+          if (!res?.noBump) {
+            room.version = (room.version || 0) + 1;
+            refreshExpiry(room);
+          } else if (timeChanged || triggerRecord) {
+            refreshExpiry(room);
+          }
+          if (!res?.noBump || timeChanged || triggerRecord) {
+            const putRes = await rtdb.putWithEtag(path, room, got.etag);
+            if (putRes.preconditionFailed) {
+              return { _casConflict: true, latestData: putRes.latestData };
+            }
+          }
+          return { room, _recordUnsold: triggerRecord };
+        };
+
+        let out = await runCasAttempt();
+        if (out?._casConflict) {
+          await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 45)));
+          out = await runCasAttempt();
+          if (out?._casConflict) {
+            const freshSnap = out.latestData
+              ? { exists: true, data: out.latestData }
+              : await rtdb.getWithEtag(path);
+            if (!freshSnap.exists) return { error: 'Room not found.', status: 404 };
+            const latestRoom = normalizeRtdbRoom(freshSnap.data);
+            cacheRoom(latestRoom);
+            if (txOpts.rejectOnContention) {
+              return {
+                error: latestRoom?.highestBid != null
+                  ? `⛔ Simultaneous bid rejected - price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
+                  : '⛔ Another bid arrived at the exact same moment. Tap again.',
+                status: 409,
+                concurrentReject: true,
+                latestRoom
+              };
+            }
+            return { room: latestRoom };
+          }
+        }
+        if (out?.room) {
+          cacheRoom(out.room);
+          await mirrorLivePulse(db, out.room);
+          if (out._recordUnsold) {
+            await persistUnsoldStats(db, out.room);
+            delete out._recordUnsold;
+          }
+        }
+        return out;
       }
 
       if (now < quotaCooldownUntil) {
@@ -2415,6 +2626,7 @@ export function createAuctionService(getDb, options = {}) {
     const cleanClientVer = sanitizeClientVersion(clientVersion) || AUCTION_APP_VERSION;
 
     const db = getDb();
+    const rtdb = getRtdb();
     const password = generateFourDigitCode();
     const teamId = generateToken();
     const hostSecret = generateSecretToken();
@@ -2457,7 +2669,17 @@ export function createAuctionService(getDb, options = {}) {
     });
 
     let room = null;
-    if (db) {
+    if (rtdb) {
+      for (let i = 0; i < 6; i++) {
+        const candidateId = generateFourDigitCode();
+        const candidate = makeRoomObj(candidateId);
+        const putRes = await rtdb.putWithEtag(`${COLLECTION}/${candidateId}`, candidate, 'null_etag');
+        if (putRes.preconditionFailed) continue;
+        room = candidate;
+        break;
+      }
+      if (room) await mirrorLivePulse(db, room);
+    } else if (db) {
       if (Date.now() < quotaCooldownUntil) {
         return {
           error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST). Upgrade to Blaze or try after reset.',
@@ -3059,12 +3281,13 @@ export function createAuctionService(getDb, options = {}) {
 
   async function getState({ roomId, clientVersion, fresh = false, teamId = null, clientAppVersion = null }) {
     const db = getDb();
+    const rtdb = getRtdb();
     const now = Date.now();
     const reportedVer = (teamId && teamId !== 'SPECTATOR')
       ? (sanitizeClientVersion(clientAppVersion) || 'older')
       : null;
 
-    if (!db) {
+    if (!db && !rtdb) {
       const room = memoryRooms.get(roomId);
       if (!room) return { error: 'Room not found.', status: 404 };
       if (room.expiresAt && now >= room.expiresAt) {
@@ -3116,6 +3339,11 @@ export function createAuctionService(getDb, options = {}) {
 
     if (cacheFreshEnough) {
       room = cached.room;
+    } else if (rtdb) {
+      const got = await rtdb.getWithEtag(`${COLLECTION}/${roomId}`);
+      if (!got.exists) return { error: 'Room not found.', status: 404 };
+      room = normalizeRtdbRoom(got.data);
+      cacheRoom(room);
     } else {
       try {
         const snap = await db.collection(COLLECTION).doc(roomId).get();

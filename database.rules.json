@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "auction_live": {
+      "$roomId": {
+        ".read": true,
+        ".write": false
+      }
+    },
+    "auction_rooms": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["expiresAt"]
+    },
+    ".read": false,
+    ".write": false
+  }
+}

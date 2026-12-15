@@ -1,24 +1,31 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, onSnapshot } from 'firebase/firestore';
+import { getDatabase, ref as rtdbRef, onValue } from 'firebase/database';
 
-const CLIENT_CFG_CACHE_KEY = 'ag_fb_client_cfg_v1';
+const CLIENT_CFG_CACHE_KEY = 'ag_fb_client_cfg_v2';
 const CLIENT_CFG_NEG_TTL_MS = 10 * 60 * 1000;
 
-let cachedDb = null;
-let dbPromise = null;
+let cachedTransport = null;
+let transportPromise = null;
 
 function initFromCfg(cfg) {
   if (!cfg?.apiKey || !cfg?.projectId) return null;
   const app = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
-  cachedDb = getFirestore(app);
-  return cachedDb;
+  if (cfg.databaseURL) {
+    try {
+      cachedTransport = { mode: 'rtdb', rtdb: getDatabase(app, cfg.databaseURL) };
+      return cachedTransport;
+    } catch {}
+  }
+  cachedTransport = { mode: 'firestore', db: getFirestore(app) };
+  return cachedTransport;
 }
 
-async function resolveClientDb() {
-  if (cachedDb) return cachedDb;
-  if (dbPromise) return dbPromise;
+async function resolveClientTransport() {
+  if (cachedTransport) return cachedTransport;
+  if (transportPromise) return transportPromise;
 
-  dbPromise = (async () => {
+  transportPromise = (async () => {
     try {
       const envCfg = {
         apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -26,7 +33,8 @@ async function resolveClientDb() {
         projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
         storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
         messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-        appId: import.meta.env.VITE_FIREBASE_APP_ID
+        appId: import.meta.env.VITE_FIREBASE_APP_ID,
+        databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL
       };
       const fromEnv = initFromCfg(envCfg);
       if (fromEnv) return fromEnv;
@@ -41,8 +49,7 @@ async function resolveClientDb() {
         }
       } catch {}
 
-      // Fallback for deployments (e.g. Vercel without VITE_FIREBASE_* baked at build time):
-      // load public Web SDK identifiers dynamically from backend API once per session.
+      // Load public Firebase Web config (including RTDB URL if enabled) once per session
       const res = await fetch('/api/auction/client-config');
       if (!res.ok) {
         try { sessionStorage.setItem(CLIENT_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: null })); } catch {}
@@ -56,7 +63,7 @@ async function resolveClientDb() {
     }
   })();
 
-  return dbPromise;
+  return transportPromise;
 }
 
 export function subscribeLivePulse(roomId, onPulse, onUnavailable) {
@@ -65,25 +72,40 @@ export function subscribeLivePulse(roomId, onPulse, onUnavailable) {
     return () => {};
   }
   let cancelled = false;
-  let unsubSnapshot = null;
+  let unsubLive = null;
 
-  resolveClientDb()
-    .then((db) => {
+  resolveClientTransport()
+    .then((transport) => {
       if (cancelled) return;
-      if (!db) {
+      if (!transport) {
         onUnavailable?.();
         return;
       }
-      const ref = doc(db, 'auction_live', String(roomId));
-      unsubSnapshot = onSnapshot(
-        ref,
+      if (transport.mode === 'rtdb' && transport.rtdb) {
+        const nodeRef = rtdbRef(transport.rtdb, `auction_live/${String(roomId)}`);
+        unsubLive = onValue(
+          nodeRef,
+          (snap) => {
+            if (!cancelled && snap.exists()) {
+              const val = snap.val();
+              if (val) onPulse?.(val);
+            }
+          },
+          () => {
+            if (!cancelled) onUnavailable?.();
+          }
+        );
+        return;
+      }
+      const docRef = doc(transport.db, 'auction_live', String(roomId));
+      unsubLive = onSnapshot(
+        docRef,
         (snap) => {
           if (!cancelled && snap.exists()) {
             onPulse?.(snap.data());
           }
         },
         () => {
-          // Fallback smoothly to HTTP delta polling if client Firestore read rules block direct access
           if (!cancelled) onUnavailable?.();
         }
       );
@@ -94,8 +116,8 @@ export function subscribeLivePulse(roomId, onPulse, onUnavailable) {
 
   return () => {
     cancelled = true;
-    try {
-      unsubSnapshot?.();
-    } catch {}
+    if (typeof unsubLive === 'function') {
+      try { unsubLive(); } catch {}
+    }
   };
 }

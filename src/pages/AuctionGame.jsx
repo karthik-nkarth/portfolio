@@ -1594,18 +1594,67 @@ function AuctionGameInner() {
         }
         const cur = stateRef.current;
         if (!pulse?.v || pulse.v <= versionRef.current) return;
+        const curActiveCount = (cur?.teams || []).filter((t) => !t.quit).length;
+        const teamCountChanged = pulse.tc != null && Number(pulse.tc) !== curActiveCount;
         if (
           pulse.p === 'AUCTION' &&
           cur?.phase === 'AUCTION' &&
           pulse.l === cur.lotNumber &&
-          pulse.hbi &&
-          pulse.hbi !== teamId &&
-          Number(pulse.bc || 0) > Number(cur.bidCount || 0)
+          !teamCountChanged
         ) {
-          const oppName = cur.teams?.find((t) => t.id === pulse.hbi)?.name || 'Another team';
-          triggerBidLock(`⛔ ${oppName} just bid ${formatINR(pulse.hb)}!`, 650, false);
+          if (
+            pulse.hbi &&
+            pulse.hbi !== teamId &&
+            Number(pulse.bc || 0) > Number(cur.bidCount || 0)
+          ) {
+            const oppName = cur.teams?.find((t) => t.id === pulse.hbi)?.name || 'Another team';
+            triggerBidLock(`⛔ ${oppName} just bid ${formatINR(pulse.hb)}!`, 650, false);
+          }
+          const patchSkipped = Array.isArray(pulse.sk) ? pulse.sk : [];
+          const patchSkippedSet = new Set(patchSkipped);
+          const patchBidMap = pulse.cb && typeof pulse.cb === 'object' ? pulse.cb : {};
+          const rawDelta = {
+            delta: true,
+            appVersion: APP_VERSION,
+            version: pulse.v,
+            roomId: cur.roomId,
+            phase: pulse.p,
+            lotNumber: pulse.l,
+            paused: Boolean(pulse.pz),
+            pauseInfo: pulse.pz && pulse.pi ? pulse.pi : null,
+            highestBid: pulse.hb ?? null,
+            highestBidderId: pulse.hbi || null,
+            highestBidderName: (cur.teams || []).find((t) => t.id === pulse.hbi)?.name || null,
+            bidCount: Number(pulse.bc || 0),
+            minIncrement: Number(pulse.mi || cur.minIncrement || 100),
+            startingEndsAt: pulse.se ?? null,
+            idleEndsAt: pulse.ie ?? null,
+            timerEndsAt: pulse.te ?? null,
+            lotResultEndsAt: pulse.le ?? null,
+            roleSelectionEndsAt: pulse.re ?? null,
+            readyTeamIds: Array.isArray(pulse.rd) ? pulse.rd : [],
+            skippedTeamIds: patchSkipped,
+            bidHistory: Array.isArray(pulse.bh) ? pulse.bh : (cur.bidHistory || []),
+            teamUpdates: (cur.teams || []).map((t) => {
+              const row = Array.isArray(patchBidMap[t.id]) ? patchBidMap[t.id] : null;
+              const nextBid = row ? row[0] : (pulse.bc ? t.currentLotBid : null);
+              const nextStep = row ? row[1] : (pulse.bc ? t.currentLotStep : null);
+              const nextSeq = row ? row[2] : (pulse.bc ? (t.currentLotBidSeq || 0) : 0);
+              const nextSkipped = patchSkippedSet.has(t.id);
+              return {
+                id: t.id,
+                currentLotBid: nextBid,
+                currentLotStep: nextStep,
+                currentLotBidSeq: nextSeq,
+                skippedCurrent: nextSkipped,
+                eligibleForCurrent: t.eligibleForCurrent
+              };
+            })
+          };
+          applyNewState(rawDelta, null, false);
+          return;
         }
-        const needFull = !cur || cur.phase !== pulse.p || cur.lotNumber !== pulse.l;
+        const needFull = !cur || cur.phase !== pulse.p || cur.lotNumber !== pulse.l || teamCountChanged;
         fetchStateNow(needFull, !needFull);
       },
       () => {
@@ -1653,7 +1702,7 @@ function AuctionGameInner() {
       let waitMs = customMs;
       if (waitMs == null) {
         if (liveSocketActive) {
-          waitMs = 8000;
+          waitMs = 15000;
         } else if (cur?.paused) {
           waitMs = 4000;
         } else if (curPhase === 'AUCTION') {

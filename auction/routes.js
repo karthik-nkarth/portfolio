@@ -81,14 +81,16 @@ let clientConfigChecked = false;
 
 async function getPublicClientConfig(getDb) {
   if (clientConfigChecked) return cachedClientConfig;
-  if (process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) {
+  const rtdbUrl = String(process.env.FIREBASE_DATABASE_URL || process.env.VITE_FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '') || null;
+  if ((process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) || rtdbUrl) {
     cachedClientConfig = {
-      apiKey: process.env.VITE_FIREBASE_API_KEY,
-      authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId: process.env.VITE_FIREBASE_PROJECT_ID,
-      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-      appId: process.env.VITE_FIREBASE_APP_ID
+      apiKey: process.env.VITE_FIREBASE_API_KEY || 'AIzaSyCt0a0CbEXG1rbfBhDZ_Jhi5ZNdJG5ne6o',
+      authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN || 'knaray-portfolio.firebaseapp.com',
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'knaray-portfolio',
+      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || 'knaray-portfolio.firebasestorage.app',
+      messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '719383775586',
+      appId: process.env.VITE_FIREBASE_APP_ID || '1:719383775586:web:d0f6bcdb30cc9c48d1043b',
+      ...(rtdbUrl ? { databaseURL: rtdbUrl } : {})
     };
     clientConfigChecked = true;
     return cachedClientConfig;
@@ -107,7 +109,8 @@ async function getPublicClientConfig(getDb) {
             projectId: d.projectId,
             storageBucket: d.storageBucket,
             messagingSenderId: d.messagingSenderId,
-            appId: d.appId
+            appId: d.appId,
+            ...(d.databaseURL ? { databaseURL: d.databaseURL } : {})
           };
           return cachedClientConfig;
         }
@@ -117,9 +120,9 @@ async function getPublicClientConfig(getDb) {
   return null;
 }
 
-export function createAuctionRouter(getDb) {
+export function createAuctionRouter(getDb, getRtdb = () => null) {
   const router = express.Router();
-  const service = createAuctionService(getDb);
+  const service = createAuctionService(getDb, { getRtdb });
 
   router.get('/health', (_req, res) => {
     res.json({ ok: true, databasePlayers: ALL_PLAYERS.length });

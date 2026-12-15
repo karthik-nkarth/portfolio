@@ -16,10 +16,12 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import bcrypt from 'bcrypt';
 import { createAuctionRouter } from './auction/routes.js';
+import { createRtdbClient } from './auction/rtdb.js';
 
 dotenv.config();
 
 let db;
+let rtdb;
 try {
   let serviceAccount;
   if (fs.existsSync('./firebase-service-account.json')) {
@@ -29,10 +31,20 @@ try {
   }
   
   if (serviceAccount) {
-    initializeApp({ credential: cert(serviceAccount) });
+    const adminCred = cert(serviceAccount);
+    initializeApp({ credential: adminCred });
     db = getFirestore();
     db.settings({ preferRest: true, ignoreUndefinedProperties: true });
-    console.log("Firebase Admin Initialized successfully.");
+    const rtdbUrl = String(process.env.FIREBASE_DATABASE_URL || process.env.VITE_FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '');
+    if (rtdbUrl) {
+      rtdb = createRtdbClient({
+        databaseURL: rtdbUrl,
+        getAccessToken: () => adminCred.getAccessToken()
+      });
+      console.log("Firebase Admin + RTDB initialized successfully.");
+    } else {
+      console.log("Firebase Admin Initialized successfully.");
+    }
   } else {
     console.warn("WARNING: No Firebase credentials found! API will return 500 errors until configured.");
   }
@@ -56,7 +68,7 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '50mb' }));
 app.use(cookieParser());
 app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads')));
-app.use('/api/auction', createAuctionRouter(() => db));
+app.use('/api/auction', createAuctionRouter(() => db, () => rtdb));
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
