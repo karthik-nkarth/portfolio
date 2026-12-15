@@ -2005,6 +2005,8 @@ export function createAuctionService(getDb, options = {}) {
       roomStreams.set(roomId, subs);
     }
     subs.add(listener);
+    const db = getDb();
+    if (db) ensureListener(db, roomId);
     return () => {
       const set = roomStreams.get(roomId);
       if (!set) return;
@@ -2087,13 +2089,23 @@ export function createAuctionService(getDb, options = {}) {
     }
   }
 
+  const livePushEnabled = Boolean(
+    (process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) ||
+    process.env.AUCTION_ENABLE_LIVE_PULSE === '1'
+  );
+  const lastLivePulseSig = new Map();
+
   async function mirrorLivePulse(db, room) {
-    if (!db || !room?.roomId || Date.now() < quotaCooldownUntil) return;
+    if (!livePushEnabled || !db || !room?.roomId || Date.now() < quotaCooldownUntil) return;
+    const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
+    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}`;
+    if (lastLivePulseSig.get(room.roomId) === sig) return;
+    lastLivePulseSig.set(room.roomId, sig);
     try {
       await db.collection(LIVE_COLLECTION).doc(room.roomId).set({
         v: room.version || 1,
         p: room.phase,
-        l: room.lotIndex >= 0 ? room.lotIndex + 1 : 0,
+        l: lotNum,
         hb: room.highestBid ?? null,
         hbi: room.highestBidderId || null,
         bc: room.bidCount || 0,
@@ -2373,7 +2385,9 @@ export function createAuctionService(getDb, options = {}) {
         }
         if (out?.room) {
           cacheRoom(out.room);
-          ensureListener(db, roomId);
+          if (roomStreams.get(roomId)?.size > 0) {
+            ensureListener(db, roomId);
+          }
           await mirrorLivePulse(db, out.room);
           if (out._recordUnsold) {
             await persistUnsoldStats(db, out.room);
@@ -3083,8 +3097,8 @@ export function createAuctionService(getDb, options = {}) {
 
     let room = null;
     const cached = roomCache.get(roomId);
-    // Short cache (120ms) only for warm repeat polls when version matches; bypass completely on fresh=1 or newer clientVersion
-    const maxCacheAgeMs = fresh ? 0 : 120;
+    // Warm cache (700ms) lets staggered multi-player polls share 1 read cleanly; bypassed on fresh=1 or newer clientVersion
+    const maxCacheAgeMs = fresh ? 0 : 700;
     const cacheFreshEnough = Boolean(
       cached &&
       now - cached.cachedAt < maxCacheAgeMs &&

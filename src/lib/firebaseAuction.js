@@ -1,6 +1,9 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, onSnapshot } from 'firebase/firestore';
 
+const CLIENT_CFG_CACHE_KEY = 'ag_fb_client_cfg_v1';
+const CLIENT_CFG_NEG_TTL_MS = 10 * 60 * 1000;
+
 let cachedDb = null;
 let dbPromise = null;
 
@@ -28,11 +31,25 @@ async function resolveClientDb() {
       const fromEnv = initFromCfg(envCfg);
       if (fromEnv) return fromEnv;
 
+      try {
+        const storedRaw = sessionStorage.getItem(CLIENT_CFG_CACHE_KEY);
+        if (storedRaw) {
+          const parsed = JSON.parse(storedRaw);
+          if (parsed && parsed.ts && Date.now() - parsed.ts < CLIENT_CFG_NEG_TTL_MS) {
+            return parsed.cfg ? initFromCfg(parsed.cfg) : null;
+          }
+        }
+      } catch {}
+
       // Fallback for deployments (e.g. Vercel without VITE_FIREBASE_* baked at build time):
-      // load public Web SDK identifiers dynamically from backend API.
+      // load public Web SDK identifiers dynamically from backend API once per session.
       const res = await fetch('/api/auction/client-config');
-      if (!res.ok) return null;
+      if (!res.ok) {
+        try { sessionStorage.setItem(CLIENT_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: null })); } catch {}
+        return null;
+      }
       const data = await res.json().catch(() => null);
+      try { sessionStorage.setItem(CLIENT_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: data?.config || null })); } catch {}
       return initFromCfg(data?.config);
     } catch {
       return null;

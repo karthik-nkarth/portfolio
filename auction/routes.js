@@ -77,9 +77,10 @@ async function getCachedMasterCard(getDb, player) {
 }
 
 let cachedClientConfig = null;
+let clientConfigChecked = false;
 
 async function getPublicClientConfig(getDb) {
-  if (cachedClientConfig) return cachedClientConfig;
+  if (clientConfigChecked) return cachedClientConfig;
   if (process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) {
     cachedClientConfig = {
       apiKey: process.env.VITE_FIREBASE_API_KEY,
@@ -89,12 +90,14 @@ async function getPublicClientConfig(getDb) {
       messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
       appId: process.env.VITE_FIREBASE_APP_ID
     };
+    clientConfigChecked = true;
     return cachedClientConfig;
   }
   const db = typeof getDb === 'function' ? getDb() : null;
   if (db) {
     try {
       const snap = await db.collection('auction_cards_meta').doc('client_config').get();
+      clientConfigChecked = true;
       if (snap.exists) {
         const d = snap.data();
         if (d?.apiKey && d?.projectId) {
@@ -124,7 +127,10 @@ export function createAuctionRouter(getDb) {
 
   router.get('/client-config', async (_req, res) => {
     const config = await getPublicClientConfig(getDb);
-    if (!config) return res.status(404).json({ ok: false, config: null });
+    if (!config) {
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+      return res.status(404).json({ ok: false, config: null });
+    }
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400');
     res.json({ ok: true, config });
   });

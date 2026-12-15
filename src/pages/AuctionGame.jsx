@@ -724,6 +724,7 @@ function AuctionGameInner() {
   const [teamId, setTeamId] = useState(() => localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || null);
   const [roomId, setRoomId] = useState(() => localStorage.getItem('ipl_room_id') || sessionStorage.getItem('ipl_room_id') || null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [quotaPaused, setQuotaPaused] = useState(false);
   const [lobbyErr, setLobbyErr] = useState('');
   const [hostName, setHostName] = useState('');
   const [joinRoomId, setJoinRoomId] = useState('');
@@ -1496,9 +1497,15 @@ function AuctionGameInner() {
         setLandingErr(data.error || 'Auction room expired.');
         return { expired: true };
       }
+      if (res.status === 503 || data?.quotaExceeded) {
+        setQuotaPaused(true);
+        setReconnecting(false);
+        return { ok: false, status: 503, quotaExceeded: true };
+      }
       if (res.ok && data?.ok) {
         initialSyncDoneRef.current = true;
         setReconnecting(false);
+        setQuotaPaused(false);
         checkServerAppVersion(data?.appVersion || data?.state?.appVersion);
         if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
         if (!data.unchanged && data.state) {
@@ -1619,6 +1626,8 @@ function AuctionGameInner() {
     let boundaryId = null;
     let inFlightSeq = 0;
     let failCount = 0;
+    let lastWakeAt = 0;
+    let lastOverdueFreshAt = 0;
 
     function getActiveDeadlineMs() {
       const cur = stateRef.current;
@@ -1635,13 +1644,27 @@ function AuctionGameInner() {
       if (!alive) return;
       if (timerId) clearTimeout(timerId);
       if (document.hidden) {
-        timerId = setTimeout(() => runPoll(false), 1800);
+        timerId = setTimeout(() => runPoll(false), 10000);
         return;
       }
-      const curPhase = stateRef.current?.phase;
-      const inFastPhase = curPhase === 'PRE_START' || curPhase === 'AUCTION' || curPhase === 'LOT_RESULT';
-      // When Firebase WebSocket pulse is active, poll gently as a heartbeat backup; otherwise fast delta polling
-      const waitMs = customMs ?? (liveSocketActive ? 1400 : inFastPhase ? 280 : 1000);
+      const cur = stateRef.current;
+      const curPhase = cur?.phase;
+      let waitMs = customMs;
+      if (waitMs == null) {
+        if (liveSocketActive) {
+          waitMs = 2500;
+        } else if (cur?.paused) {
+          waitMs = 3500;
+        } else if (curPhase === 'AUCTION') {
+          const dl = getActiveDeadlineMs();
+          const msLeft = dl ? dl - Date.now() : 99999;
+          waitMs = msLeft <= 2600 ? 550 : 900;
+        } else if (curPhase === 'PRE_START' || curPhase === 'LOT_RESULT') {
+          waitMs = 1100;
+        } else {
+          waitMs = 2200;
+        }
+      }
       timerId = setTimeout(() => runPoll(false), waitMs);
     }
 
@@ -1652,15 +1675,17 @@ function AuctionGameInner() {
         return;
       }
       if (inFlightSeq > 0 && !forceFresh) {
-        scheduleNext(140);
+        scheduleNext(200);
         return;
       }
       const mySeq = ++inFlightSeq;
       const t0 = Date.now();
       const cur = stateRef.current;
       const deadlineNow = getActiveDeadlineMs();
-      const overdue = Boolean(deadlineNow && t0 >= deadlineNow + 100);
-      const isFreshReq = forceFresh || overdue || !initialSyncDoneRef.current;
+      const overdue = Boolean(deadlineNow && t0 >= deadlineNow + 120);
+      const canFreshOverdue = overdue && (t0 - lastOverdueFreshAt >= 1200);
+      const isFreshReq = !cur?.paused && (forceFresh || canFreshOverdue || !initialSyncDoneRef.current);
+      if (canFreshOverdue) lastOverdueFreshAt = t0;
       const queryV = isFreshReq ? 0 : versionRef.current;
       const useDelta = Boolean(!isFreshReq && cur?.lotNumber && cur?.phase);
       const deltaQs = useDelta ? `&delta=1&kl=${cur.lotNumber}&kp=${encodeURIComponent(cur.phase)}` : '';
@@ -1676,6 +1701,11 @@ function AuctionGameInner() {
         const data = await res.json().catch(() => ({}));
         const t1 = Date.now();
         if (!alive) return;
+        if (res.status === 503 || data?.quotaExceeded) {
+          setQuotaPaused(true);
+          setReconnecting(false);
+          return scheduleNext(30000);
+        }
         if (res.status === 404) {
           if (data?.expired) {
             clearSavedGame();
@@ -1687,16 +1717,17 @@ function AuctionGameInner() {
           }
           failCount += 1;
           if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(900);
+          return scheduleNext(1500);
         }
         if (!res.ok || !data.ok) {
           failCount += 1;
           if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(overdue ? 280 : Math.min(1200, 350 * failCount));
+          return scheduleNext(Math.min(3000, 600 * failCount));
         }
         failCount = 0;
         initialSyncDoneRef.current = true;
         setReconnecting(false);
+        setQuotaPaused(false);
         if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
         if (!data.unchanged && data.state) {
           applyNewState(data.state, null, isFreshReq);
@@ -1708,7 +1739,7 @@ function AuctionGameInner() {
         if (!alive) return;
         failCount += 1;
         if (failCount >= 2) setReconnecting(true);
-        scheduleNext(overdue ? 280 : Math.min(1200, 350 * failCount));
+        scheduleNext(Math.min(3000, 600 * failCount));
       } finally {
         if (inFlightSeq === mySeq) inFlightSeq = 0;
       }
@@ -1718,7 +1749,7 @@ function AuctionGameInner() {
       if (boundaryId) clearTimeout(boundaryId);
       const dl = getActiveDeadlineMs();
       if (!dl || !alive) return;
-      const waitMs = Math.max(30, dl - Date.now() + 90 + Math.floor(Math.random() * 110));
+      const waitMs = Math.max(80, dl - Date.now() + 120 + Math.floor(Math.random() * 140));
       if (waitMs < 120000) {
         boundaryId = setTimeout(() => {
           if (alive && !document.hidden) runPoll(true);
@@ -1727,7 +1758,9 @@ function AuctionGameInner() {
     }
 
     const onWakeSync = () => {
-      if (!document.hidden && alive) {
+      const now = Date.now();
+      if (!document.hidden && alive && now - lastWakeAt >= 1500) {
+        lastWakeAt = now;
         inFlightSeq = 0;
         if (timerId) clearTimeout(timerId);
         runPoll(true);
@@ -2311,7 +2344,12 @@ function AuctionGameInner() {
             {liveSocketActive && (
               <span className="ag-live-dot" title="Real-Time Firebase Push Connected" />
             )}
-            {reconnecting && (
+            {quotaPaused && (
+              <span className="ag-pill ag-pill-disq" style={{ fontSize: '0.64rem' }} title="Daily Firestore quota reached; retrying gently every 30s (resets ~1:30 PM IST)">
+                DB Quota Paused
+              </span>
+            )}
+            {!quotaPaused && reconnecting && (
               <span className="ag-pill ag-pill-disq" style={{ fontSize: '0.64rem' }}>Sync...</span>
             )}
             <span className="ag-lot-label">
