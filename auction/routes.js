@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import express from 'express';
 import { AUCTION_APP_VERSION } from './version.js';
 import { ALL_PLAYERS, ALL_KNOWN_PLAYERS } from './players.js';
@@ -5,13 +7,32 @@ import { buildPlayerScoutingProfile, createAuctionService, serializeRoom } from 
 import { buildFallbackSvg } from './wikipedia.js';
 
 const PLAYER_MAP = new Map(ALL_KNOWN_PLAYERS.map((p) => [p.id, p]));
-const CARDS_COLLECTION = 'auction_cards';
+const PLAYER_IMG_DIR = path.join(process.cwd(), 'public', 'auction-players');
 const cardMemoryCache = new Map();
 const CARD_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
-function buildLocalFallbackCard(player) {
+function readStaticPortraitDataUri(playerId) {
+  try {
+    const filePath = path.join(PLAYER_IMG_DIR, `${playerId}.webp`);
+    if (fs.existsSync(filePath)) {
+      const buf = fs.readFileSync(filePath);
+      if (buf && buf.length > 0) {
+        return { buf, dataUri: `data:image/webp;base64,${buf.toString('base64')}` };
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function getCachedMasterCard(player) {
+  if (!player?.id) return null;
+  const cached = cardMemoryCache.get(player.id);
+  if (cached && Date.now() - cached.fetchedAt < CARD_CACHE_TTL_MS) {
+    return cached.card;
+  }
   const scouting = buildPlayerScoutingProfile(player);
-  return {
+  const portrait = readStaticPortraitDataUri(player.id);
+  const card = {
     id: player.id,
     name: player.name,
     country: player.country,
@@ -33,147 +54,86 @@ function buildLocalFallbackCard(player) {
     scoutSpotlight: scouting.scoutSpotlight,
     stats: player.stats,
     basePrice: player.basePrice,
-    imageDataUri: null
+    imageDataUri: portrait?.dataUri || null
   };
-}
-
-function overlayLiveScoutingOnCard(card, player) {
-  if (!card || !player) return card;
-  const scouting = buildPlayerScoutingProfile(player);
-  return {
-    ...card,
-    displayRole: scouting.displayRole,
-    roleTag: scouting.roleTag,
-    specialtyTag: scouting.specialtyTag,
-    partTimerTag: scouting.partTimerTag,
-    countsAsBatter: scouting.countsAsBatter,
-    countsAsBowler: scouting.countsAsBowler,
-    isPartTimeBatter: scouting.isPartTimeBatter,
-    isPartTimeBowler: scouting.isPartTimeBowler,
-    scoutSpotlight: scouting.scoutSpotlight
-  };
-}
-
-async function getCachedMasterCard(getDb, player) {
-  if (!player?.id) return null;
-  const cached = cardMemoryCache.get(player.id);
-  if (cached && Date.now() - cached.fetchedAt < CARD_CACHE_TTL_MS) {
-    return overlayLiveScoutingOnCard(cached.card, player);
-  }
-  const db = typeof getDb === 'function' ? getDb() : null;
-  if (db) {
-    try {
-      const snap = await db.collection(CARDS_COLLECTION).doc(player.id).get();
-      if (snap.exists) {
-        const card = overlayLiveScoutingOnCard(snap.data(), player);
-        cardMemoryCache.set(player.id, { card, fetchedAt: Date.now() });
-        return card;
-      }
-    } catch {}
-  }
-  const fallback = buildLocalFallbackCard(player);
-  cardMemoryCache.set(player.id, { card: fallback, fetchedAt: Date.now() - CARD_CACHE_TTL_MS + 60000 });
-  return fallback;
+  cardMemoryCache.set(player.id, { card, buf: portrait?.buf || null, fetchedAt: Date.now() });
+  return card;
 }
 
 let cachedClientConfig = null;
 let clientConfigChecked = false;
 
-async function getPublicClientConfig(getDb) {
+function getPublicClientConfig() {
   if (clientConfigChecked) return cachedClientConfig;
   const rtdbUrl = String(process.env.FIREBASE_DATABASE_URL || process.env.VITE_FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '') || null;
-  if ((process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) || rtdbUrl) {
-    cachedClientConfig = {
-      apiKey: process.env.VITE_FIREBASE_API_KEY || 'AIzaSyCt0a0CbEXG1rbfBhDZ_Jhi5ZNdJG5ne6o',
-      authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN || 'knaray-portfolio.firebaseapp.com',
-      projectId: process.env.VITE_FIREBASE_PROJECT_ID || 'knaray-portfolio',
-      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET || 'knaray-portfolio.firebasestorage.app',
-      messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '719383775586',
-      appId: process.env.VITE_FIREBASE_APP_ID || '1:719383775586:web:d0f6bcdb30cc9c48d1043b',
-      ...(rtdbUrl ? { databaseURL: rtdbUrl } : {})
-    };
-    clientConfigChecked = true;
-    return cachedClientConfig;
-  }
-  const db = typeof getDb === 'function' ? getDb() : null;
-  if (db) {
+  if (!rtdbUrl) return null;
+  const projectId = process.env.VITE_FIREBASE_PROJECT_ID || (() => {
     try {
-      const snap = await db.collection('auction_cards_meta').doc('client_config').get();
-      clientConfigChecked = true;
-      if (snap.exists) {
-        const d = snap.data();
-        if (d?.apiKey && d?.projectId) {
-          cachedClientConfig = {
-            apiKey: d.apiKey,
-            authDomain: d.authDomain,
-            projectId: d.projectId,
-            storageBucket: d.storageBucket,
-            messagingSenderId: d.messagingSenderId,
-            appId: d.appId,
-            ...(d.databaseURL ? { databaseURL: d.databaseURL } : {})
-          };
-          return cachedClientConfig;
-        }
-      }
-    } catch {}
-  }
-  return null;
+      const m = rtdbUrl.match(/^https:\/\/([^-]+(?:-[^.-]+)*?)(?:-default-rtdb)?\./i);
+      return m ? m[1] : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  cachedClientConfig = {
+    ...(process.env.VITE_FIREBASE_API_KEY ? { apiKey: process.env.VITE_FIREBASE_API_KEY } : {}),
+    ...(process.env.VITE_FIREBASE_AUTH_DOMAIN ? { authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(process.env.VITE_FIREBASE_STORAGE_BUCKET ? { storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET } : {}),
+    ...(process.env.VITE_FIREBASE_MESSAGING_SENDER_ID ? { messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID } : {}),
+    ...(process.env.VITE_FIREBASE_APP_ID ? { appId: process.env.VITE_FIREBASE_APP_ID } : {}),
+    databaseURL: rtdbUrl
+  };
+  clientConfigChecked = true;
+  return cachedClientConfig;
 }
 
-export function createAuctionRouter(getDb, getRtdb = () => null) {
+export function createAuctionRouter(getRtdb = () => null) {
   const router = express.Router();
-  const service = createAuctionService(getDb, { getRtdb });
+  const service = createAuctionService(getRtdb);
 
   router.get('/health', (_req, res) => {
     res.json({ ok: true, databasePlayers: ALL_PLAYERS.length });
   });
 
-  router.get('/client-config', async (_req, res) => {
-    const config = await getPublicClientConfig(getDb);
+  router.get('/client-config', (_req, res) => {
+    const config = getPublicClientConfig();
     if (!config) {
-      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
       return res.status(404).json({ ok: false, config: null });
     }
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400');
     res.json({ ok: true, config });
   });
 
-  // Single lightweight Firebase-backed card endpoint (imageDataUri + stats + bio + scouting in ~10-18KB)
-  router.get('/card/:id', async (req, res) => {
+  // Zero-DB lightweight player card endpoint backed by static portraits + in-memory database
+  router.get('/card/:id', (req, res) => {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) return res.status(404).json({ ok: false, error: 'Player card not found' });
-    const card = await getCachedMasterCard(getDb, player);
+    const card = getCachedMasterCard(player);
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
     res.json({ ok: true, card });
   });
 
-  router.get('/player-image/:id', async (req, res) => {
+  router.get('/player-image/:id', (req, res) => {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) {
       res.setHeader('Content-Type', 'image/svg+xml');
       return res.status(404).send(buildFallbackSvg({ name: 'IPL', role: 'Batsman', country: 'INDIA' }));
     }
-    try {
-      const card = await getCachedMasterCard(getDb, player);
-      const dataUri = card?.imageDataUri;
-      if (dataUri && dataUri.startsWith('data:')) {
-        const commaIdx = dataUri.indexOf(',');
-        if (commaIdx > 0) {
-          const meta = dataUri.slice(5, commaIdx);
-          const mime = meta.split(';')[0] || 'image/webp';
-          const buf = Buffer.from(dataUri.slice(commaIdx + 1), 'base64');
-          res.setHeader('Content-Type', mime);
-          res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
-          return res.send(buf);
-        }
-      }
-    } catch {}
+    getCachedMasterCard(player);
+    const cached = cardMemoryCache.get(player.id);
+    if (cached?.buf) {
+      res.setHeader('Content-Type', 'image/webp');
+      res.setHeader('Cache-Control', 'public, max-age=604800, s-maxage=2592000, stale-while-revalidate=604800');
+      return res.send(cached.buf);
+    }
     res.setHeader('Content-Type', 'image/svg+xml');
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
     return res.send(buildFallbackSvg(player));
   });
 
-  router.get('/player-stats/:id', async (req, res) => {
+  router.get('/player-stats/:id', (req, res) => {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) return res.status(404).json({ ok: false, error: 'Player not found' });
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');

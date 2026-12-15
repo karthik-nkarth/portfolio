@@ -159,7 +159,7 @@ window.addEventListener('load',function(){
     {
       id: 'custom-web-game',
       title: 'Custom Web Based Game',
-      tech: 'React / Node / Firestore',
+      tech: 'React / Node / Firebase RTDB',
       platform: 'IPL Prime Auction • Multiplayer App',
       ctaLabel: 'View Details',
       closeLabel: 'Close Overview',
@@ -170,11 +170,11 @@ window.addEventListener('load',function(){
         techTags: [
           'React 18 + Vite',
           'Express.js REST Engine',
-          'Cloud Firestore Transactions',
-          'Real-Time Snapshot Sync',
+          'Firebase RTDB WebSockets',
+          'Atomic ETag Bid Locking',
           'Web Audio API',
           'HTML5 Canvas Confetti',
-          'Official Headshot & Stats Proxies',
+          'CDN Static Portraits',
           'Responsive 100dvh Mobile UI'
         ],
         sections: [
@@ -182,19 +182,19 @@ window.addEventListener('load',function(){
             title: 'About the Game',
             icon: 'hugeicons:sparkles',
             iconColor: 'text-orange-500',
-            text: 'Built a real-time multiplayer IPL Prime Auction experience where 2 to 7 managers compete from desktop or mobile browsers to draft balanced 12-player squads (11 Playing XI + 1 Impact Player, max 4 Overseas) using a ₹50,000 INR purse across a 324-player prime-era database.'
+            text: 'Built a real-time multiplayer IPL Prime Auction experience where 2 to 10 managers compete from desktop or mobile browsers to draft balanced 12-player squads (11 Playing XI + 1 Impact Player, max 4 Overseas) using a ₹50,000 INR purse across a curated player database.'
           },
           {
             title: 'How Gameplay Works',
             icon: 'hugeicons:tick-double-01',
             iconColor: 'text-green-500',
-            text: 'Hosts spin up private 4-digit Room ID + PIN rooms with dynamic lot sizes (40–100 players). Players bid via one-tap stepped increments (+₹100 to +₹1,000) protected by automated reserve limits, overseas cap auto-skipping, a 10-second live countdown with 2.5s high-ping grace sync, unsold Round 2 comebacks, manual Captain/Wicketkeeper/Impact locking, and an equal-weight 12-metric evaluation covering L/R batting & bowling combinations and all-rounder balance.'
+            text: 'Hosts spin up private 4-digit Room ID + PIN rooms with dynamic lot sizes (40-100 players). Players bid via one-tap stepped increments (+₹100 to +₹1,000) protected by automated reserve limits, overseas cap auto-skipping, a 10-second live countdown with 800ms grace sync, unsold Round 2 comebacks, manual Captain/Wicketkeeper/Impact locking, and an equal-weight 12-metric evaluation covering L/R batting & bowling combinations and all-rounder balance.'
           },
           {
             title: 'Architecture & Performance Engineering',
             icon: 'hugeicons:cpu',
             iconColor: 'text-cyan-500',
-            text: 'Engineered with transactional Cloud Firestore room documents, server-side versioned polling + listener caching to minimize database reads, automatic inactive-room purging, localStorage mid-game crash rejoin, CORS-free backend proxies for official Cricinfo/Cricbuzz player headshots and T20 stats, and a zero-scroll 100dvh mobile layout.'
+            text: 'Engineered with Firebase Realtime Database WebSockets and atomic ETag compare-and-swap transactions for instant live bids, automatic 15-minute post-result room deletion, localStorage mid-game rejoin, static WebP portrait delivery, and a zero-scroll 100dvh mobile layout.'
           }
         ]
       }

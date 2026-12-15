@@ -1121,7 +1121,7 @@ function AuctionGameInner() {
     if (cardFetchInFlightRef.current.has(playerId)) return null;
     cardFetchInFlightRef.current.add(playerId);
     try {
-      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=8`);
+      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=9`);
       if (!res.ok) {
         cardStashRef.current.set(playerId, { __failedAt: Date.now() });
         return null;
@@ -1430,7 +1430,7 @@ function AuctionGameInner() {
     };
   }, [Boolean(state)]);
 
-  // Auto-quit finished results view strictly 30 minutes after results are shown & notify backend cleanup
+  // Auto-quit finished results view strictly 15 minutes after results are shown & notify backend cleanup
   useEffect(() => {
     if (state?.phase !== 'ANALYZED' || !state?.expiresAt) return;
     const expireAt = deadlinesRef.current.expiresDeadline || state.expiresAt;
@@ -1446,7 +1446,7 @@ function AuctionGameInner() {
       setState(null);
       setRoomId(null);
       setTeamId(null);
-      setLandingErr('Game ended - room and all Firebase data were automatically cleared 30 minutes after results.');
+      setLandingErr('Game ended - room and all RTDB data were automatically deleted 15 minutes after results.');
     };
 
     if (Date.now() >= expireAt) {
@@ -1757,17 +1757,20 @@ function AuctionGameInner() {
           return scheduleNext(30000);
         }
         if (res.status === 404) {
-          if (data?.expired) {
+          failCount += 1;
+          if (data?.expired || failCount >= 2) {
             clearSavedGame();
             setState(null);
             setRoomId(null);
             setTeamId(null);
-            setLandingErr('Previous auction room expired due to inactivity.');
+            setLandingErr(
+              data?.expired
+                ? 'Previous auction room expired due to inactivity.'
+                : 'Previous auction room was closed or no longer exists. Create or join a room to start.'
+            );
             return;
           }
-          failCount += 1;
-          if (failCount >= 2) setReconnecting(true);
-          return scheduleNext(1500);
+          return scheduleNext(1200);
         }
         if (!res.ok || !data.ok) {
           failCount += 1;
@@ -2373,8 +2376,8 @@ function AuctionGameInner() {
               <span className="ag-live-dot" title="Real-Time Firebase Push Connected" />
             )}
             {quotaPaused && (
-              <span className="ag-pill ag-pill-disq" style={{ fontSize: '0.64rem' }} title="Daily Firestore quota reached; retrying gently every 30s (resets ~1:30 PM IST)">
-                DB Quota Paused
+              <span className="ag-pill ag-pill-disq" style={{ fontSize: '0.64rem' }} title="Database temporarily busy; retrying every 30s">
+                DB Paused
               </span>
             )}
             {!quotaPaused && reconnecting && (
@@ -2741,7 +2744,7 @@ function AuctionGameInner() {
 
                   <div className="ag-centerpiece">
                     <div className="ag-portrait">
-                      <img key={p.id} decoding="async" fetchPriority="high" src={cardImgMap[p.id] || `/api/auction/player-image/${encodeURIComponent(p.id)}?v=8`} alt={p.name} />
+                      <img key={p.id} decoding="async" fetchPriority="high" src={cardImgMap[p.id] || `/api/auction/player-image/${encodeURIComponent(p.id)}?v=9`} alt={p.name} />
                     </div>
                     <div className="ag-player-meta">
                       <h2 className="ag-player-name">{p.name}</h2>
@@ -3230,7 +3233,7 @@ function AuctionGameInner() {
                   >
                     <img
                       className="ag-award-thumb"
-                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=8`}
+                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=9`}
                       alt={aw.player.name}
                     />
                     <div style={{ minWidth: 0, textAlign: 'left' }}>
@@ -3562,7 +3565,7 @@ function AuctionGameInner() {
                 <div className="ag-spotlight" />
                 <div className="ag-mini-hero">
                   <div className="ag-mini-portrait">
-                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=8`} alt={inspectedPlayer.name} />
+                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=9`} alt={inspectedPlayer.name} />
                   </div>
                   <div className="ag-mini-info">
                     <h2 className="ag-mini-name">{inspectedPlayer.name}</h2>

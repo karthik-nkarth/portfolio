@@ -142,11 +142,10 @@ const PRE_START_COUNTDOWN_MS = 3000;
 const LOT_RESULT_PAUSE_MS = 3300;
 const ROLE_SELECTION_TIMER_MS = 90000;
 const IDLE_EXPIRE_ACTIVE_MS = 4 * 60 * 60 * 1000;
-const IDLE_EXPIRE_FINISHED_MS = 30 * 60 * 1000;
-const SWEEP_INTERVAL_MS = 30 * 60 * 1000;
+const IDLE_EXPIRE_FINISHED_MS = 15 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 const COLLECTION = 'auction_rooms';
 const LIVE_COLLECTION = 'auction_live';
-const CARDS_COLLECTION = 'auction_cards';
 const ANALYTICS_COLLECTION = 'auction_analytics';
 const ANALYTICS_DOC_ID = 'unsold_players';
 
@@ -1975,8 +1974,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
   };
 }
 
-export function createAuctionService(getDb, options = {}) {
-  const getRtdb = typeof options.getRtdb === 'function' ? options.getRtdb : () => null;
+export function createAuctionService(getRtdb = () => null, options = {}) {
   const finishedExpireMs = options.finishedExpireMs ?? IDLE_EXPIRE_FINISHED_MS;
   const roleSelectionTimerMs = options.roleSelectionTimerMs ?? ROLE_SELECTION_TIMER_MS;
 
@@ -2042,12 +2040,10 @@ export function createAuctionService(getDb, options = {}) {
     };
   }
   const roomCache = new Map();
-  const roomListeners = new Map();
   const roomStreams = new Map();
   const roomCleanupTimers = new Map();
   const roomMutationQueues = new Map();
   const timeAdvanceInFlight = new Map();
-  let quotaCooldownUntil = 0;
   let lastSweepAt = 0;
 
   function enqueueRoomWrite(roomId, task) {
@@ -2068,8 +2064,6 @@ export function createAuctionService(getDb, options = {}) {
       roomStreams.set(roomId, subs);
     }
     subs.add(listener);
-    const db = getDb();
-    if (db) ensureListener(db, roomId);
     return () => {
       const set = roomStreams.get(roomId);
       if (!set) return;
@@ -2077,9 +2071,6 @@ export function createAuctionService(getDb, options = {}) {
       if (set.size === 0) roomStreams.delete(roomId);
     };
   }
-
-  const isQuotaError = (err) =>
-    err?.code === 8 || /quota|resource_exhausted/i.test(err?.message || '');
 
   function refreshExpiry(room) {
     const now = Date.now();
@@ -2105,7 +2096,7 @@ export function createAuctionService(getDb, options = {}) {
     if (!subs || subs.size === 0) return;
     const msg = {
       _expired: true,
-      error: 'Game ended - room and all Firebase data were automatically cleared 30 minutes after results.'
+      error: 'Game ended - room and all RTDB data were automatically deleted 15 minutes after results.'
     };
     for (const cb of Array.from(subs)) {
       try { cb(msg); } catch {}
@@ -2121,7 +2112,7 @@ export function createAuctionService(getDb, options = {}) {
     const timer = setTimeout(async () => {
       roomCleanupTimers.delete(roomId);
       notifyRoomExpired(roomId);
-      await deleteRoomCompletely(getDb(), roomId);
+      await deleteRoomCompletely(roomId);
     }, delayMs);
     if (typeof timer.unref === 'function') timer.unref();
     roomCleanupTimers.set(roomId, timer);
@@ -2131,14 +2122,9 @@ export function createAuctionService(getDb, options = {}) {
     clearCleanupTimer(roomId);
     memoryRooms.delete(roomId);
     roomCache.delete(roomId);
-    const listener = roomListeners.get(roomId);
-    if (listener) {
-      try { listener.unsub(); } catch {}
-      roomListeners.delete(roomId);
-    }
   }
 
-  async function deleteRoomCompletely(db, roomId) {
+  async function deleteRoomCompletely(roomId) {
     evictLocalRoom(roomId);
     const rtdb = getRtdb();
     if (rtdb) {
@@ -2146,24 +2132,9 @@ export function createAuctionService(getDb, options = {}) {
         rtdb.remove(`${COLLECTION}/${roomId}`),
         rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)
       ]).catch(() => {});
-      return;
-    }
-    if (db && Date.now() >= quotaCooldownUntil) {
-      try {
-        await Promise.allSettled([
-          db.collection(COLLECTION).doc(roomId).delete(),
-          db.collection(LIVE_COLLECTION).doc(roomId).delete()
-        ]);
-      } catch (err) {
-        if (isQuotaError(err)) quotaCooldownUntil = Date.now() + 30000;
-      }
     }
   }
 
-  const livePushEnabled = Boolean(
-    (process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) ||
-    process.env.AUCTION_ENABLE_LIVE_PULSE === '1'
-  );
   const lastLivePulseSig = new Map();
 
   function buildLivePulsePayload(room) {
@@ -2201,67 +2172,42 @@ export function createAuctionService(getDb, options = {}) {
     };
   }
 
-  async function mirrorLivePulse(db, room) {
+  async function mirrorLivePulse(room) {
     if (!room?.roomId) return;
     const rtdb = getRtdb();
+    if (!rtdb) return;
     const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
     const activeTeamsCount = (room.teams || []).filter((t) => !t.quit).length;
     const confirmedRolesCount = (room.teams || []).filter((t) => !t.quit && !t.disqualified && t.roles?.confirmed).length;
     const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}|${(room.skippedTeamIds || []).length}|${(room.readyTeamIds || []).length}|${activeTeamsCount}|${confirmedRolesCount}`;
     if (lastLivePulseSig.get(room.roomId) === sig) return;
     lastLivePulseSig.set(room.roomId, sig);
-
-    if (rtdb) {
-      try {
-        await rtdb.set(`${LIVE_COLLECTION}/${room.roomId}`, buildLivePulsePayload(room));
-      } catch {}
-      return;
-    }
-
-    if (!livePushEnabled || !db || Date.now() < quotaCooldownUntil) return;
     try {
-      await db.collection(LIVE_COLLECTION).doc(room.roomId).set(buildLivePulsePayload(room));
+      await rtdb.set(`${LIVE_COLLECTION}/${room.roomId}`, buildLivePulsePayload(room));
     } catch {}
   }
 
-  async function sweepExpiredRooms(db) {
+  async function sweepExpiredRooms() {
     const now = Date.now();
     for (const [id, r] of memoryRooms.entries()) {
       if (r.expiresAt && now >= r.expiresAt) evictLocalRoom(id);
     }
     const rtdb = getRtdb();
-    if (rtdb) {
-      if (now - lastSweepAt < SWEEP_INTERVAL_MS) return;
-      lastSweepAt = now;
-      try {
-        const expiredIds = await rtdb.queryExpiredKeys(COLLECTION, now, 20);
-        if (!expiredIds || expiredIds.length === 0) return;
-        await Promise.allSettled(
-          expiredIds.map((id) => {
-            evictLocalRoom(id);
-            return Promise.allSettled([
-              rtdb.remove(`${COLLECTION}/${id}`),
-              rtdb.remove(`${LIVE_COLLECTION}/${id}`)
-            ]);
-          })
-        );
-      } catch {}
-      return;
-    }
-    if (!db || now < quotaCooldownUntil || now - lastSweepAt < SWEEP_INTERVAL_MS) return;
+    if (!rtdb || now - lastSweepAt < SWEEP_INTERVAL_MS) return;
     lastSweepAt = now;
     try {
-      const snap = await db.collection(COLLECTION).where('expiresAt', '<=', now).limit(20).get();
-      if (!snap || snap.empty) return;
-      const deletions = [];
-      snap.forEach((doc) => {
-        evictLocalRoom(doc.id);
-        deletions.push(doc.ref.delete().catch(() => {}));
-      });
-      await Promise.all(deletions);
-    } catch (err) {
-      if (isQuotaError(err)) quotaCooldownUntil = Date.now() + 30000;
-    }
+      const expiredIds = await rtdb.queryExpiredKeys(COLLECTION, now, 20);
+      if (!expiredIds || expiredIds.length === 0) return;
+      await Promise.allSettled(
+        expiredIds.map((id) => {
+          evictLocalRoom(id);
+          return Promise.allSettled([
+            rtdb.remove(`${COLLECTION}/${id}`),
+            rtdb.remove(`${LIVE_COLLECTION}/${id}`)
+          ]);
+        })
+      );
+    } catch {}
   }
 
   function cacheRoom(room) {
@@ -2281,45 +2227,8 @@ export function createAuctionService(getDb, options = {}) {
     }
   }
 
-  function ensureListener(db, roomId) {
-    if (!db || Date.now() < quotaCooldownUntil) return;
-    const existing = roomListeners.get(roomId);
-    if (existing) {
-      existing.lastAccess = Date.now();
-      return;
-    }
+  async function persistUnsoldStats(room) {
     try {
-      const ref = db.collection(COLLECTION).doc(roomId);
-      const unsub = ref.onSnapshot(
-        (snap) => {
-          if (snap.exists) {
-            const incoming = snap.data();
-            const curMem = memoryRooms.get(roomId);
-            if (curMem && (incoming.version || 0) < (curMem.version || 0)) return;
-            cacheRoom(incoming);
-          } else {
-            evictLocalRoom(roomId);
-          }
-        },
-        (err) => {
-          if (isQuotaError(err)) quotaCooldownUntil = Date.now() + 120000;
-          try { unsub(); } catch {}
-          roomListeners.delete(roomId);
-        }
-      );
-      roomListeners.set(roomId, { unsub, lastAccess: Date.now() });
-      for (const [id, entry] of roomListeners.entries()) {
-        if (Date.now() - entry.lastAccess > 30000) {
-          try { entry.unsub(); } catch {}
-          roomListeners.delete(id);
-        }
-      }
-    } catch {}
-  }
-
-  async function persistUnsoldStats(db, room) {
-    try {
-      // Final set of all players bought across both Round 1 & Round 2
       const boughtSet = new Set();
       for (const t of room.teams || []) {
         for (const entry of t.squad || []) {
@@ -2334,7 +2243,6 @@ export function createAuctionService(getDb, options = {}) {
         )
       ).filter(Boolean);
 
-      // Count only players that came up during the auction and were NEVER picked by the end of the game
       const unpickedNames = [];
       for (const pid of presented) {
         if (!boughtSet.has(pid)) {
@@ -2359,26 +2267,26 @@ export function createAuctionService(getDb, options = {}) {
       memoryUnsoldAnalytics.games = updatedMem.games;
       memoryUnsoldAnalytics.counts = updatedMem.counts;
 
-      if (!db || Date.now() < quotaCooldownUntil) return;
-      const analyticsRef = db.collection(ANALYTICS_COLLECTION).doc(ANALYTICS_DOC_ID);
-      await db.runTransaction(async (tx) => {
-        const snap = await tx.get(analyticsRef);
-        const cur = snap.exists ? snap.data() : { games: 0, counts: {} };
-        tx.set(analyticsRef, applyIntoDoc(cur));
-      });
+      const rtdb = getRtdb();
+      if (!rtdb) return;
+      const aPath = `${ANALYTICS_COLLECTION}/${ANALYTICS_DOC_ID}`;
+      for (let i = 0; i < 2; i++) {
+        const got = await rtdb.getWithEtag(aPath);
+        const cur = got.exists ? got.data : { games: 0, counts: {} };
+        const putRes = await rtdb.putWithEtag(aPath, applyIntoDoc(cur), got.etag);
+        if (!putRes.preconditionFailed) break;
+      }
     } catch {}
   }
 
   async function getUnsoldAnalytics() {
-    const db = getDb();
+    const rtdb = getRtdb();
     let docData = memoryUnsoldAnalytics;
-    if (db && Date.now() >= quotaCooldownUntil) {
+    if (rtdb) {
       try {
-        const snap = await db.collection(ANALYTICS_COLLECTION).doc(ANALYTICS_DOC_ID).get();
-        if (snap.exists) docData = snap.data();
-      } catch (err) {
-        if (isQuotaError(err)) quotaCooldownUntil = Date.now() + 30000;
-      }
+        const got = await rtdb.getWithEtag(`${ANALYTICS_COLLECTION}/${ANALYTICS_DOC_ID}`);
+        if (got.exists && got.data) docData = got.data;
+      } catch {}
     }
     const entries = Object.entries(docData?.counts || {})
       .filter(([, cnt]) => Number(cnt) > 0)
@@ -2391,19 +2299,22 @@ export function createAuctionService(getDb, options = {}) {
     };
   }
 
-  // Serialize intra-lambda writes with FIFO queue, and use atomic Firestore transactions
+  // Serialize intra-lambda writes with FIFO queue and use atomic RTDB ETag (If-Match) CAS
   // so multi-lambda serverless deployments (Vercel) always share live bids & 10s timer resets.
   async function runRoomTx(roomId, mutator, txOpts = {}) {
     return enqueueRoomWrite(roomId, async () => {
-      const db = getDb();
       const rtdb = getRtdb();
       const now = Date.now();
-      if (!db && !rtdb) {
+      if (!rtdb) {
         const room = memoryRooms.get(roomId);
         if (!room) return { error: 'Room not found.', status: 404 };
         if (room.expiresAt && now >= room.expiresAt) {
           evictLocalRoom(roomId);
-          return { error: 'Room expired due to inactivity.', status: 404, expired: true };
+          return {
+            error: room.phase === 'ANALYZED' ? 'Game ended - room deleted 15 minutes after results.' : 'Room expired due to inactivity.',
+            status: 404,
+            expired: true
+          };
         }
         advanceTimeIfNeeded(room, roleSelectionTimerMs);
         const res = mutator(room);
@@ -2422,124 +2333,39 @@ export function createAuctionService(getDb, options = {}) {
           refreshExpiry(room);
         }
         cacheRoom(room);
-        if (triggerRecord) await persistUnsoldStats(null, room);
+        if (triggerRecord) await persistUnsoldStats(room);
         return { room };
       }
 
-      if (rtdb) {
-        const path = `${COLLECTION}/${roomId}`;
-        const runCasAttempt = async () => {
-          const got = await rtdb.getWithEtag(path);
-          if (!got.exists) return { error: 'Room not found.', status: 404 };
-          const room = normalizeRtdbRoom(got.data);
-          if (room.expiresAt && Date.now() >= room.expiresAt) {
-            await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
-            evictLocalRoom(roomId);
-            return { error: 'Room expired due to inactivity.', status: 404, expired: true };
-          }
-          const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
-          const res = mutator(room);
-          if (res?.error) {
-            if (timeChanged) {
-              refreshExpiry(room);
-              await rtdb.putWithEtag(path, room, got.etag).catch(() => {});
-              cacheRoom(room);
-              await mirrorLivePulse(db, room);
-            }
-            return res;
-          }
-          if (res?.deleteRoom) {
-            await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
-            evictLocalRoom(roomId);
-            return { deleted: true };
-          }
-          let triggerRecord = false;
-          if ((room.phase === 'ROLE_SELECTION' || room.phase === 'ANALYZED') && !room.unsoldRecorded) {
-            room.unsoldRecorded = true;
-            triggerRecord = true;
-          }
-          if (!res?.noBump) {
-            room.version = (room.version || 0) + 1;
-            refreshExpiry(room);
-          } else if (timeChanged || triggerRecord) {
-            refreshExpiry(room);
-          }
-          if (!res?.noBump || timeChanged || triggerRecord) {
-            const putRes = await rtdb.putWithEtag(path, room, got.etag);
-            if (putRes.preconditionFailed) {
-              return { _casConflict: true, latestData: putRes.latestData };
-            }
-          }
-          return { room, _recordUnsold: triggerRecord };
-        };
-
-        let out = await runCasAttempt();
-        if (out?._casConflict) {
-          await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 45)));
-          out = await runCasAttempt();
-          if (out?._casConflict) {
-            const freshSnap = out.latestData
-              ? { exists: true, data: out.latestData }
-              : await rtdb.getWithEtag(path);
-            if (!freshSnap.exists) return { error: 'Room not found.', status: 404 };
-            const latestRoom = normalizeRtdbRoom(freshSnap.data);
-            cacheRoom(latestRoom);
-            if (txOpts.rejectOnContention) {
-              return {
-                error: latestRoom?.highestBid != null
-                  ? `⛔ Simultaneous bid rejected - price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
-                  : '⛔ Another bid arrived at the exact same moment. Tap again.',
-                status: 409,
-                concurrentReject: true,
-                latestRoom
-              };
-            }
-            return { room: latestRoom };
-          }
-        }
-        if (out?.room) {
-          cacheRoom(out.room);
-          await mirrorLivePulse(db, out.room);
-          if (out._recordUnsold) {
-            await persistUnsoldStats(db, out.room);
-            delete out._recordUnsold;
-          }
-        }
-        return out;
-      }
-
-      if (now < quotaCooldownUntil) {
-        return {
-          error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST). Upgrade to Blaze or try after reset.',
-          status: 503,
-          quotaExceeded: true
-        };
-      }
-
-      const ref = db.collection(COLLECTION).doc(roomId);
-      const isContentionErr = (err) =>
-        err?.code === 10 || err?.code === 4 || /aborted|contention|concurrent|deadline/i.test(err?.message || '');
-
-      const execTx = () => db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists) return { error: 'Room not found.', status: 404 };
-        const room = snap.data();
+      const path = `${COLLECTION}/${roomId}`;
+      const runCasAttempt = async () => {
+        const got = await rtdb.getWithEtag(path);
+        if (!got.exists) return { error: 'Room not found.', status: 404 };
+        const room = normalizeRtdbRoom(got.data);
         if (room.expiresAt && Date.now() >= room.expiresAt) {
-          tx.delete(ref);
-          return { error: 'Room expired due to inactivity.', status: 404, expired: true, _evict: true };
+          await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
+          evictLocalRoom(roomId);
+          return {
+            error: room.phase === 'ANALYZED' ? 'Game ended - room deleted 15 minutes after results.' : 'Room expired due to inactivity.',
+            status: 404,
+            expired: true
+          };
         }
         const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
         const res = mutator(room);
         if (res?.error) {
           if (timeChanged) {
             refreshExpiry(room);
-            tx.set(ref, room);
+            await rtdb.putWithEtag(path, room, got.etag).catch(() => {});
+            cacheRoom(room);
+            await mirrorLivePulse(room);
           }
           return res;
         }
         if (res?.deleteRoom) {
-          tx.delete(ref);
-          return { deleted: true, _evict: true };
+          await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
+          evictLocalRoom(roomId);
+          return { deleted: true };
         }
         let triggerRecord = false;
         if ((room.phase === 'ROLE_SELECTION' || room.phase === 'ANALYZED') && !room.unsoldRecorded) {
@@ -2552,71 +2378,51 @@ export function createAuctionService(getDb, options = {}) {
         } else if (timeChanged || triggerRecord) {
           refreshExpiry(room);
         }
-        if (!res?.noBump || timeChanged || triggerRecord) tx.set(ref, room);
+        if (!res?.noBump || timeChanged || triggerRecord) {
+          const putRes = await rtdb.putWithEtag(path, room, got.etag);
+          if (putRes.preconditionFailed) {
+            return { _casConflict: true, latestData: putRes.latestData };
+          }
+        }
         return { room, _recordUnsold: triggerRecord };
-      });
+      };
 
-      try {
-        let out;
-        try {
-          out = await execTx();
-        } catch (firstErr) {
-          if (!isContentionErr(firstErr)) throw firstErr;
-          // Back off briefly (30-80ms) once, then retry OR gracefully return the winner's committed room
-          await new Promise((r) => setTimeout(r, 30 + Math.floor(Math.random() * 50)));
-          try {
-            out = await execTx();
-          } catch (retryErr) {
-            if (!isContentionErr(retryErr)) throw retryErr;
-            const latestSnap = await ref.get();
-            if (!latestSnap.exists) return { error: 'Room not found.', status: 404 };
-            const latestRoom = latestSnap.data();
-            cacheRoom(latestRoom);
-            if (txOpts.rejectOnContention) {
-              return {
-                error: latestRoom?.highestBid != null
-                  ? `⛔ Simultaneous bid rejected - price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
-                  : '⛔ Another bid arrived at the exact same moment. Tap again.',
-                status: 409,
-                concurrentReject: true,
-                latestRoom
-              };
-            }
-            return { room: latestRoom };
+      let out = await runCasAttempt();
+      if (out?._casConflict) {
+        await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 45)));
+        out = await runCasAttempt();
+        if (out?._casConflict) {
+          const freshSnap = out.latestData
+            ? { exists: true, data: out.latestData }
+            : await rtdb.getWithEtag(path);
+          if (!freshSnap.exists) return { error: 'Room not found.', status: 404 };
+          const latestRoom = normalizeRtdbRoom(freshSnap.data);
+          cacheRoom(latestRoom);
+          if (txOpts.rejectOnContention) {
+            return {
+              error: latestRoom?.highestBid != null
+                ? `⛔ Simultaneous bid rejected - price is now ₹${Number(latestRoom.highestBid).toLocaleString('en-IN')}. Tap again to bid higher.`
+                : '⛔ Another bid arrived at the exact same moment. Tap again.',
+              status: 409,
+              concurrentReject: true,
+              latestRoom
+            };
           }
+          return { room: latestRoom };
         }
-        if (out?._evict) {
-          evictLocalRoom(roomId);
-          delete out._evict;
-          return out;
-        }
-        if (out?.deleted) {
-          await db.collection(LIVE_COLLECTION).doc(roomId).delete().catch(() => {});
-          return out;
-        }
-        if (out?.room) {
-          cacheRoom(out.room);
-          if (roomStreams.get(roomId)?.size > 0) {
-            ensureListener(db, roomId);
-          }
-          await mirrorLivePulse(db, out.room);
-          if (out._recordUnsold) {
-            await persistUnsoldStats(db, out.room);
-            delete out._recordUnsold;
-          }
-        }
-        return out;
-      } catch (err) {
-        if (isQuotaError(err)) {
-          quotaCooldownUntil = Date.now() + 30000;
-          return {
-            error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST). Upgrade to Blaze or try after reset.',
-            status: 503,
-            quotaExceeded: true
-          };
-        }
-        throw err;
       }
+      if (out?.room) {
+        cacheRoom(out.room);
+        await mirrorLivePulse(out.room);
+        if (out._recordUnsold) {
+          await persistUnsoldStats(out.room);
+          delete out._recordUnsold;
+        }
+        if (out.room.phase === 'ANALYZED') {
+          sweepExpiredRooms().catch(() => {});
+        }
+      }
+      return out;
     });
   }
 
@@ -2625,7 +2431,6 @@ export function createAuctionService(getDb, options = {}) {
     if (!cleanName) return { error: 'Please enter your team or manager name.' };
     const cleanClientVer = sanitizeClientVersion(clientVersion) || AUCTION_APP_VERSION;
 
-    const db = getDb();
     const rtdb = getRtdb();
     const password = generateFourDigitCode();
     const teamId = generateToken();
@@ -2678,41 +2483,7 @@ export function createAuctionService(getDb, options = {}) {
         room = candidate;
         break;
       }
-      if (room) await mirrorLivePulse(db, room);
-    } else if (db) {
-      if (Date.now() < quotaCooldownUntil) {
-        return {
-          error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST). Upgrade to Blaze or try after reset.',
-          status: 503,
-          quotaExceeded: true
-        };
-      }
-      for (let i = 0; i < 6; i++) {
-        const candidateId = generateFourDigitCode();
-        const candidate = makeRoomObj(candidateId);
-        try {
-          if (typeof db.collection(COLLECTION).doc(candidateId).create === 'function') {
-            await db.collection(COLLECTION).doc(candidateId).create(candidate);
-          } else {
-            const snap = await db.collection(COLLECTION).doc(candidateId).get();
-            if (snap.exists) continue;
-            await db.collection(COLLECTION).doc(candidateId).set(candidate);
-          }
-          room = candidate;
-          break;
-        } catch (err) {
-          if (err?.code === 6) continue;
-          if (isQuotaError(err)) {
-            quotaCooldownUntil = Date.now() + 30000;
-            return {
-              error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST). Upgrade to Blaze or try after reset.',
-              status: 503,
-              quotaExceeded: true
-            };
-          }
-          throw err;
-        }
-      }
+      if (room) await mirrorLivePulse(room);
     } else {
       let candidateId = generateFourDigitCode();
       while (memoryRooms.has(candidateId)) candidateId = generateFourDigitCode();
@@ -2721,7 +2492,7 @@ export function createAuctionService(getDb, options = {}) {
 
     if (!room) return { error: 'Could not allocate room ID. Please try again.', status: 503 };
     cacheRoom(room);
-    sweepExpiredRooms(db).catch(() => {});
+    sweepExpiredRooms().catch(() => {});
     return { room, teamId, secretToken: hostSecret };
   }
 
@@ -3280,19 +3051,22 @@ export function createAuctionService(getDb, options = {}) {
   }
 
   async function getState({ roomId, clientVersion, fresh = false, teamId = null, clientAppVersion = null }) {
-    const db = getDb();
     const rtdb = getRtdb();
     const now = Date.now();
     const reportedVer = (teamId && teamId !== 'SPECTATOR')
       ? (sanitizeClientVersion(clientAppVersion) || 'older')
       : null;
 
-    if (!db && !rtdb) {
+    if (!rtdb) {
       const room = memoryRooms.get(roomId);
       if (!room) return { error: 'Room not found.', status: 404 };
       if (room.expiresAt && now >= room.expiresAt) {
         evictLocalRoom(roomId);
-        return { error: 'Room expired due to inactivity.', status: 404, expired: true };
+        return {
+          error: room.phase === 'ANALYZED' ? 'Game ended - room deleted 15 minutes after results.' : 'Room expired due to inactivity.',
+          status: 404,
+          expired: true
+        };
       }
       const verChanged = syncTeamClientVersion(room, teamId, reportedVer);
       const pauseChanged = reconcileVersionPause(room);
@@ -3309,12 +3083,8 @@ export function createAuctionService(getDb, options = {}) {
       return { room };
     }
 
-    if (now < quotaCooldownUntil) {
-      return {
-        error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST).',
-        status: 503,
-        quotaExceeded: true
-      };
+    if (now - lastSweepAt >= SWEEP_INTERVAL_MS) {
+      sweepExpiredRooms().catch(() => {});
     }
 
     let room = null;
@@ -3339,33 +3109,20 @@ export function createAuctionService(getDb, options = {}) {
 
     if (cacheFreshEnough) {
       room = cached.room;
-    } else if (rtdb) {
+    } else {
       const got = await rtdb.getWithEtag(`${COLLECTION}/${roomId}`);
       if (!got.exists) return { error: 'Room not found.', status: 404 };
       room = normalizeRtdbRoom(got.data);
       cacheRoom(room);
-    } else {
-      try {
-        const snap = await db.collection(COLLECTION).doc(roomId).get();
-        if (!snap.exists) return { error: 'Room not found.', status: 404 };
-        room = snap.data();
-        cacheRoom(room);
-      } catch (err) {
-        if (isQuotaError(err)) {
-          quotaCooldownUntil = Date.now() + 30000;
-          return {
-            error: 'Database daily quota reached (resets at midnight PT / ~1:30 PM IST).',
-            status: 503,
-            quotaExceeded: true
-          };
-        }
-        throw err;
-      }
     }
 
     if (room.expiresAt && now >= room.expiresAt) {
-      await deleteRoomCompletely(db, roomId);
-      return { error: 'Room expired due to inactivity.', status: 404, expired: true };
+      await deleteRoomCompletely(roomId);
+      return {
+        error: room.phase === 'ANALYZED' ? 'Game ended - room deleted 15 minutes after results.' : 'Room expired due to inactivity.',
+        status: 404,
+        expired: true
+      };
     }
     const needsVersionSync = needsVersionSyncCheck(room, teamId, reportedVer);
     const needsTimeAdvance = hasDueDeadline(room, now);
