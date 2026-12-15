@@ -455,7 +455,7 @@ function advanceTimeIfNeeded(room, roleSelectionTimerMs = ROLE_SELECTION_TIMER_M
   return changed;
 }
 
-function assignBattingSlots(battingContributors) {
+function assignBattingSlots(battingContributors, partTimeBatters = []) {
   const isLeftBat = (p) => p.battingStyle === 'LHB' && (p.ratings.batting || 0) >= 62;
   const isRightBat = (p) => p.battingStyle === 'RHB' && (p.ratings.batting || 0) >= 62;
 
@@ -510,7 +510,7 @@ function assignBattingSlots(battingContributors) {
 
   const naturalTopCount = battingContributors.filter((p) => p.battingPosition === 'Top Order' && (p.ratings?.batting || 0) >= 65).length;
   const naturalMidCount = battingContributors.filter((p) => p.battingPosition === 'Middle Order' && (p.ratings?.batting || 0) >= 65).length;
-  const naturalLowCount = battingContributors.filter((p) => p.battingPosition === 'Lower Order' && ((p.ratings?.lowerOrder || 0) >= 68 || p.role === 'All-Rounder')).length;
+  const naturalLowCount = battingContributors.filter((p) => p.battingPosition === 'Lower Order' && ((p.ratings?.lowerOrder || 0) >= 68 || (p.role === 'All-Rounder' && (p.ratings?.batting || 0) >= 60))).length;
 
   const pushedOutOfPosition = [];
   const fillRemaining = (slots, zone) => {
@@ -532,6 +532,30 @@ function assignBattingSlots(battingContributors) {
   fillRemaining(midSlots, 'Middle Order');
   fillRemaining(lowSlots, 'Lower Order');
 
+  // If Lower Order still has open slots after all full batters, fill using Part-Timer: Batsman players at 50% weight
+  const ptLowUsed = [];
+  const sortedPtBatters = [...partTimeBatters]
+    .filter((p) => !usedIds.has(p.id))
+    .sort((a, b) => effScore(b, 'Lower Order') - effScore(a, 'Lower Order'));
+  for (const pt of sortedPtBatters) {
+    if (lowSlots.length >= 3) break;
+    usedIds.add(pt.id);
+    lowSlots.push(pt);
+    ptLowUsed.push(pt);
+  }
+  const ptUsedIdSet = new Set(ptLowUsed.map((x) => x.id));
+
+  // Unslotted lower-order part-time batters still add a 50% batting-depth cushion to Lower Order
+  const unusedPtBatters = sortedPtBatters.filter((p) => !ptUsedIdSet.has(p.id));
+  let ptLowDepthBonus = 0;
+  for (const pt of unusedPtBatters.slice(0, 2)) {
+    const lowR = pt.ratings?.lowerOrder || 0;
+    const sr = Number(pt.stats?.strikeRate || 0);
+    if (lowR >= 58 && sr >= 120) ptLowDepthBonus += 2;
+    else if (lowR >= 46 && sr >= 112) ptLowDepthBonus += 1;
+  }
+  ptLowDepthBonus = Math.min(3, ptLowDepthBonus);
+
   const topHasLR = topSlots.some(isLeftBat) && topSlots.some(isRightBat);
   const midLowPool = [...midSlots, ...lowSlots];
   const midLowHasLR = midLowPool.some(isLeftBat) && midLowPool.some(isRightBat);
@@ -544,8 +568,9 @@ function assignBattingSlots(battingContributors) {
   const topAvgBatAvg = avgField(topSlots, (p) => Number(p.stats?.average || 0));
   const midAvgSR = avgField(midSlots, (p) => Number(p.stats?.strikeRate || 0));
   const midAvgBatAvg = avgField(midSlots, (p) => Number(p.stats?.average || 0));
-  const lowHitters = lowSlots.filter((p) => p.role !== 'Bowler' || (p.ratings?.lowerOrder || 0) >= 55);
-  const lowEvalPool = lowHitters.length > 0 ? lowHitters : lowSlots.slice(0, 2);
+  const fullLowSlots = lowSlots.filter((p) => !ptUsedIdSet.has(p.id));
+  const lowHitters = fullLowSlots.filter((p) => p.role !== 'Bowler' || (p.ratings?.lowerOrder || 0) >= 55);
+  const lowEvalPool = lowHitters.length > 0 ? lowHitters : (fullLowSlots.length > 0 ? fullLowSlots : lowSlots.slice(0, 2));
   const lowAvgSR = avgField(lowEvalPool, (p) => Number(p.stats?.strikeRate || 0));
   const lowAvgBatAvg = avgField(lowEvalPool, (p) => Number(p.stats?.average || 0));
 
@@ -557,6 +582,10 @@ function assignBattingSlots(battingContributors) {
   const midSRAdj = (midAvgSR >= 148 ? 3 : midAvgSR >= 139 ? 1 : midAvgSR < 128 ? -4 : 0) + midBatAvgAdj;
   const lowSRAdj = Math.round(clamp(-7, 6, (lowAvgSR - 142) * 0.20)) + lowBatAvgAdj;
 
+  const lowRatings = lowSlots.map((p) =>
+    ptUsedIdSet.has(p.id) ? Math.round(effScore(p, 'Lower Order') * 0.5) : effScore(p, 'Lower Order')
+  );
+
   return {
     topSlots,
     midSlots,
@@ -564,7 +593,11 @@ function assignBattingSlots(battingContributors) {
     lowEvalPool,
     topRatings: topSlots.map((p) => effScore(p, 'Top Order')),
     midRatings: midSlots.map((p) => effScore(p, 'Middle Order')),
-    lowRatings: lowSlots.map((p) => effScore(p, 'Lower Order')),
+    lowRatings,
+    ptLowUsed,
+    ptLowUsedIds: Array.from(ptUsedIdSet),
+    ptLowDepthBonus,
+    ptBatDepthContributors: unusedPtBatters.slice(0, 2),
     topSRAdj,
     midSRAdj,
     lowSRAdj,
@@ -626,14 +659,73 @@ function isDeathPacer(p) {
       ((p?.ratings?.paceBowling || 0) >= 80 && (p?.stats?.wickets || 0) >= 80 && (p?.stats?.economy || 99) <= 8.75));
 }
 
-export function buildPlayerScoutingProfile(player) {
-  if (!player) return { roleTag: '', specialtyTag: null, countsAsBatter: true, countsAsBowler: false, scoutSpotlight: null };
-  const pos = player.battingPosition || 'Middle Order';
-  const countsAsBatter = player.role !== 'Bowler' || (player.ratings?.batting || 0) >= 60;
+export function classifyPlayerCapabilities(player) {
+  if (!player) {
+    return {
+      countsAsBatter: true,
+      countsAsBowler: false,
+      isPartTimeBowler: false,
+      isPartTimeBatter: false,
+      bestBowl: 0
+    };
+  }
+  const batRating = player.ratings?.batting || 0;
+  const lowRating = player.ratings?.lowerOrder || 0;
+  const paceRating = player.ratings?.paceBowling || 0;
+  const spinRating = player.ratings?.spinBowling || 0;
+  const bestBowl = Math.max(paceRating, spinRating);
+  const st = player.stats || {};
+  const wkts = Number(st.wickets || 0);
+  const runs = Number(st.runs || 0);
+  const sr = Number(st.strikeRate || 0);
+
+  const countsAsBatter =
+    player.role === 'Batsman' ||
+    player.role === 'Wicketkeeper' ||
+    batRating >= 60;
+
   const minBowlSkill = player.role === 'All-Rounder' ? 60 : 65;
-  const countsAsBowler =
-    (player.ratings?.paceBowling || 0) >= minBowlSkill ||
-    (player.ratings?.spinBowling || 0) >= minBowlSkill;
+  const countsAsBowler = bestBowl >= minBowlSkill;
+
+  const isPartTimeBowler =
+    !countsAsBowler &&
+    player.role !== 'Wicketkeeper' &&
+    player.role !== 'Bowler' &&
+    Boolean(player.bowlingType && player.bowlingType !== 'None') &&
+    wkts >= 3 &&
+    bestBowl >= 35;
+
+  const isPartTimeBatter =
+    !countsAsBatter &&
+    countsAsBowler &&
+    batRating >= 35 &&
+    lowRating >= 45 &&
+    runs >= 180 &&
+    sr >= 110;
+
+  return { countsAsBatter, countsAsBowler, isPartTimeBowler, isPartTimeBatter, bestBowl };
+}
+
+export function buildPlayerScoutingProfile(player) {
+  if (!player) {
+    return {
+      displayRole: '',
+      roleTag: '',
+      specialtyTag: null,
+      partTimerTag: null,
+      countsAsBatter: true,
+      countsAsBowler: false,
+      isPartTimeBatter: false,
+      isPartTimeBowler: false,
+      scoutSpotlight: null
+    };
+  }
+  const pos = player.battingPosition || 'Middle Order';
+  const caps = classifyPlayerCapabilities(player);
+  const { countsAsBatter, countsAsBowler, isPartTimeBowler, isPartTimeBatter } = caps;
+
+  const showBowlProfile = countsAsBowler || isPartTimeBowler;
+  const showBatProfile = countsAsBatter || isPartTimeBatter;
 
   const isPP = countsAsBowler && isPPPacer(player);
   const isDeath = countsAsBowler && isDeathPacer(player);
@@ -655,10 +747,26 @@ export function buildPlayerScoutingProfile(player) {
     ? 'Wrist / Mystery Spin'
     : 'Off-Spin Specialist';
 
+  let displayRole = player.role;
   let roleTag = '';
   let specialtyTag = null;
+  let partTimerTag = null;
 
-  if (player.role === 'Batsman' || player.role === 'Wicketkeeper') {
+  if (isPartTimeBowler) {
+    displayRole = 'Batsman';
+    partTimerTag = 'Part-Timer: Bowler';
+    roleTag =
+      pos === 'Top Order'
+        ? 'Opening Batsman'
+        : pos === 'Middle Order'
+        ? 'Middle Order Batsman'
+        : 'Lower Order Batsman';
+  } else if (isPartTimeBatter) {
+    displayRole = 'Bowler';
+    partTimerTag = 'Part-Timer: Batsman';
+    roleTag = player.bowlingType === 'Pace' ? paceSpecialty : spinSpecialty;
+  } else if (player.role === 'Batsman' || player.role === 'Wicketkeeper') {
+    displayRole = player.role;
     roleTag =
       pos === 'Top Order'
         ? 'Opening Batsman'
@@ -666,8 +774,10 @@ export function buildPlayerScoutingProfile(player) {
         ? 'Middle Order Batsman'
         : 'Lower Order Batsman';
   } else if (player.role === 'Bowler') {
+    displayRole = 'Bowler';
     roleTag = player.bowlingType === 'Pace' ? paceSpecialty : spinSpecialty;
   } else {
+    displayRole = 'All-Rounder';
     roleTag =
       pos === 'Top Order'
         ? 'Opening All-Rounder'
@@ -687,37 +797,47 @@ export function buildPlayerScoutingProfile(player) {
   const handPrefix = isLeftArm ? 'LH' : 'RH';
   const variationTags = [];
   if (player.isOverseas) variationTags.push('OS');
-  if (countsAsBatter) variationTags.push(player.battingStyle === 'LHB' ? 'LHB' : 'RHB');
+  if (showBatProfile) {
+    variationTags.push(`${player.battingStyle === 'LHB' ? 'LHB' : 'RHB'}${isPartTimeBatter ? ' (PT)' : ''}`);
+  }
   if (player.role === 'Wicketkeeper') variationTags.push('WK');
-  if (countsAsBowler && player.bowlingType === 'Pace') {
-    variationTags.push(`${handPrefix}.PACE`);
-  } else if (countsAsBowler && player.bowlingType === 'Spin') {
+  if (showBowlProfile && player.bowlingType === 'Pace') {
+    variationTags.push(`${handPrefix}.PACE${isPartTimeBowler ? ' (PT)' : ''}`);
+  } else if (showBowlProfile && player.bowlingType === 'Spin') {
     const isOffOrOrtho = /offbreak|orthodox/i.test(player.bowlingStyle || '') && !/legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
-    variationTags.push(`${handPrefix}.${isOffOrOrtho ? 'OS' : 'LS'}`);
+    variationTags.push(`${handPrefix}.${isOffOrOrtho ? 'OS' : 'LS'}${isPartTimeBowler ? ' (PT)' : ''}`);
   }
 
   const st = player.stats || {};
   const bsr = getBowlingStrikeRate(player);
   let careerLine = `${st.matches || 0} IPL Matches`;
-  if (countsAsBowler && !countsAsBatter) {
+  if (countsAsBowler && isPartTimeBatter) {
+    careerLine += ` • ${st.wickets || 0} Wkts • ${Number(st.economy || 0).toFixed(2)} Econ • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs (PT)`;
+  } else if (countsAsBowler && !countsAsBatter) {
     careerLine += ` • ${st.wickets || 0} Wkts • ${Number(st.economy || 0).toFixed(2)} Econ${bsr > 0 ? ` • ${bsr.toFixed(1)} B.SR` : ''}`;
   } else if (countsAsBowler && countsAsBatter) {
     careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs • ${st.wickets || 0} Wkts${(st.wickets || 0) >= 20 && bsr > 0 ? ` (${bsr.toFixed(1)} B.SR)` : ''}`;
+  } else if (isPartTimeBowler) {
+    careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs @ ${Number(st.strikeRate || 0).toFixed(1)} SR • ${st.wickets || 0} Wkts (PT)`;
   } else {
     careerLine += ` • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs @ ${Number(st.strikeRate || 0).toFixed(1)} SR`;
   }
 
   return {
+    displayRole,
     roleTag,
     specialtyTag,
+    partTimerTag,
     countsAsBatter,
     countsAsBowler,
+    isPartTimeBatter,
+    isPartTimeBowler,
     scoutSpotlight: {
       eraBadge,
       headlineRecord,
       variationTags,
       careerLine,
-      interestingFact: getPlayerFunFact(player)
+      interestingFact: getPlayerFunFact(player, { ...caps, displayRole })
     }
   };
 }
@@ -726,10 +846,10 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const isLeftArm = isLeftArmStyle;
   const isRightArm = isRightArmStyle;
 
-  const qualifiesPace = (p) =>
-    (p.ratings?.paceBowling || 0) >= (p.role === 'All-Rounder' && p.bowlingType === 'Pace' ? 60 : 65);
-  const qualifiesSpin = (p) =>
-    (p.ratings?.spinBowling || 0) >= (p.role === 'All-Rounder' && p.bowlingType === 'Spin' ? 60 : 65);
+  const qualifiesPace = (p) => classifyPlayerCapabilities(p).countsAsBowler && (p.ratings?.paceBowling || 0) >= 60;
+  const qualifiesSpin = (p) => classifyPlayerCapabilities(p).countsAsBowler && (p.ratings?.spinBowling || 0) >= 60;
+  const qualifiesPtPace = (p) => classifyPlayerCapabilities(p).isPartTimeBowler && p.bowlingType === 'Pace';
+  const qualifiesPtSpin = (p) => classifyPlayerCapabilities(p).isPartTimeBowler && p.bowlingType === 'Spin';
 
   const pacers = paceContributors
     .filter(qualifiesPace)
@@ -737,21 +857,38 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const spinners = spinContributors
     .filter(qualifiesSpin)
     .sort((a, b) => (b.ratings?.spinBowling || 0) - (a.ratings?.spinBowling || 0));
+  const ptPacers = paceContributors
+    .filter(qualifiesPtPace)
+    .sort((a, b) => (b.ratings?.paceBowling || 0) - (a.ratings?.paceBowling || 0));
+  const ptSpinners = spinContributors
+    .filter(qualifiesPtSpin)
+    .sort((a, b) => (b.ratings?.spinBowling || 0) - (a.ratings?.spinBowling || 0));
 
-  // Union of bowlers across Playing XII (capable of sharing 20 overs at 4 overs max per bowler)
+  // Union of PRIMARY bowlers across Playing XII (part-timers NEVER count toward the 5-bowler requirement)
   const byId = new Map();
   for (const p of [...paceContributors, ...spinContributors]) {
+    if (!classifyPlayerCapabilities(p).countsAsBowler) continue;
     const best = Math.max(p.ratings?.paceBowling || 0, p.ratings?.spinBowling || 0);
-    const minCap = p.role === 'All-Rounder' ? 60 : 62;
-    if (best >= minCap && (!byId.has(p.id) || best > byId.get(p.id).best)) {
+    if (!byId.has(p.id) || best > byId.get(p.id).best) {
       byId.set(p.id, { best, player: p });
     }
   }
   const capableBowlers = Array.from(byId.values()).map((x) => x.player);
   const capableCount = capableBowlers.length;
-  const coveredOvers = Math.min(20, capableCount * 4);
-  const partTimerOvers = Math.max(0, 20 - coveredOvers);
+
+  // Part-time bowlers union (50% over relief only after primary bowler accounting)
+  const ptById = new Map();
+  for (const p of [...ptPacers, ...ptSpinners]) {
+    if (!ptById.has(p.id)) ptById.set(p.id, p);
+  }
+  const ptBowlers = Array.from(ptById.values());
+  const ptBowlersCount = ptBowlers.length;
+  const fullCoveredOvers = Math.min(20, capableCount * 4);
+  const ptCoveredOvers = fullCoveredOvers < 20 ? Math.min(20 - fullCoveredOvers, ptBowlersCount * 2) : 0;
+  const coveredOvers = Math.min(20, fullCoveredOvers + ptCoveredOvers);
+  const partTimerOvers = Math.max(0, 20 - fullCoveredOvers);
   const hasSixthOption = capableCount >= 6;
+  const hasPtSixthOption = !hasSixthOption && capableCount >= 5 && ptBowlersCount >= 1;
 
   const avgEconOf = (arr) => {
     const valid = arr.map((p) => Number(p.stats?.economy || 0)).filter((e) => e > 0 && e < 18);
@@ -791,12 +928,7 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const paceShortagePenalty = pacers.length === 1 ? -14 : pacers.length === 0 ? -25 : 0;
   const paceOversDeficitPenalty = partTimerOvers > 0 && pacers.length <= 2 ? -Math.min(6, partTimerOvers / 2) : 0;
 
-  const rawPaceBase = weightedTopN(pacers.map((p) => p.ratings?.paceBowling || 0), [0.45, 0.33, 0.22]);
-  const paceBowling = pacers.length === 0
-    ? 0
-    : Math.max(15, Math.min(100, Math.round(rawPaceBase * 0.82 + ppAdjustment + deathAdjustment + paceArmBonus + paceEconAdj + paceBsrAdj + paceShortagePenalty + paceOversDeficitPenalty)));
-
-  // Spin unit & middle-overs control + economy + strike rate + style/arm variety
+  // Spin unit checks (before part-time overlay)
   const leadSpinControl = spinners.some((p) => {
     const bsr = getBowlingStrikeRate(p);
     return (p.ratings?.spinBowling || 0) >= 86 && (((p.stats?.economy || 99) <= 7.85 && (bsr === 0 || bsr <= 24.5)) || (bsr > 0 && bsr <= 19.5 && (p.stats?.economy || 99) <= 8.2));
@@ -809,10 +941,99 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const spinQuotaBonus = spinners.length >= 2 ? 2 : spinners.length === 1 ? -8 : 0;
   const spinOversPenalty = partTimerOvers > 0 && spinners.length <= 1 ? -4 : 0;
 
+  // Shared 50%-weight part-timer unit contribution
+  const scorePartTimeUnit = ({ mainList, ptList, slotWeights, scaleFactor, skillKey, hasLR, hasStyleBonus, isSpinUnit }) => {
+    if (!ptList || ptList.length === 0) {
+      return { totalAdj: 0, unitPtAdj: 0, armHalfBonus: 0, styleHalfBonus: 0, details: [] };
+    }
+    let unitPtAdj = 0;
+    const details = [];
+    let idx = 0;
+
+    for (let slot = mainList.length; slot < slotWeights.length && idx < ptList.length; slot++, idx++) {
+      const pt = ptList[idx];
+      const skill = pt.ratings?.[skillKey] || 0;
+      const econ = Number(pt.stats?.economy || 0);
+      const baseSlotPts = Math.round(skill * 0.5 * slotWeights[slot] * scaleFactor);
+      const econEdge = econ > 0 ? (econ <= 7.8 ? 1 : econ >= 9.7 && capableCount < 5 ? -1 : 0) : 0;
+      const pts = Math.max(1, baseSlotPts + econEdge);
+      unitPtAdj += pts;
+      details.push(`${pt.name} (${skill}, ${econ > 0 ? econ.toFixed(2) + ' Econ' : '-'}, 50% fill +${pts})`);
+    }
+
+    let depthPts = 0;
+    for (let k = idx; k < Math.min(ptList.length, idx + 2); k++) {
+      const pt = ptList[k];
+      const skill = pt.ratings?.[skillKey] || 0;
+      const econ = Number(pt.stats?.economy || 0);
+      let pts = 0;
+      if (econ > 0 && econ <= 7.8) pts = 2;
+      else if (econ > 0 && econ <= 8.5) pts = 1;
+      else if (skill >= 45 && econ > 0 && econ <= 9.3) pts = 1;
+      else if (econ >= 9.7 && capableCount < 5) pts = -1;
+      depthPts += pts;
+      if (pts !== 0) {
+        details.push(`${pt.name} (${skill}, ${econ.toFixed(2)} Econ, 50% depth ${pts > 0 ? '+' : ''}${pts})`);
+      }
+    }
+    unitPtAdj += Math.max(-2, Math.min(3, depthPts));
+
+    const ptAddsLeftRight = !hasLR && mainList.length > 0 && (
+      (mainList.some(isLeftArm) && ptList.some(isRightArm)) ||
+      (mainList.some(isRightArm) && ptList.some(isLeftArm))
+    );
+    const armHalfBonus = ptAddsLeftRight ? 2 : 0;
+
+    let styleHalfBonus = 0;
+    if (isSpinUnit && !hasStyleBonus && mainList.length > 0) {
+      const ptHasWrist = ptList.some((p) => /legbreak|wrist|mystery|googly/i.test(p.bowlingStyle || ''));
+      const ptHasFinger = ptList.some((p) => /offbreak|orthodox/i.test(p.bowlingStyle || ''));
+      if ((hasWristOrMystery && ptHasFinger) || (hasFingerOrOrtho && ptHasWrist)) {
+        styleHalfBonus = 2;
+      }
+    }
+    if (armHalfBonus > 0) details.push('50% L/R arm angle cover (+2)');
+    if (styleHalfBonus > 0) details.push('50% Wrist+Finger spin variety (+2)');
+
+    return {
+      totalAdj: unitPtAdj + armHalfBonus + styleHalfBonus,
+      unitPtAdj,
+      armHalfBonus,
+      styleHalfBonus,
+      details
+    };
+  };
+
+  const pacePt = scorePartTimeUnit({
+    mainList: pacers,
+    ptList: ptPacers,
+    slotWeights: [0.45, 0.33, 0.22],
+    scaleFactor: 0.82,
+    skillKey: 'paceBowling',
+    hasLR: paceHasLR,
+    hasStyleBonus: true,
+    isSpinUnit: false
+  });
+  const spinPt = scorePartTimeUnit({
+    mainList: spinners,
+    ptList: ptSpinners,
+    slotWeights: [0.58, 0.42],
+    scaleFactor: 0.84,
+    skillKey: 'spinBowling',
+    hasLR: spinHasLR,
+    hasStyleBonus: spinStyleBonus > 0,
+    isSpinUnit: true
+  });
+
+  const rawPaceBase = weightedTopN(pacers.map((p) => p.ratings?.paceBowling || 0), [0.45, 0.33, 0.22]);
+  const paceBowling = pacers.length === 0
+    ? (ptPacers.length > 0 ? Math.max(8, Math.min(40, pacePt.totalAdj)) : 0)
+    : Math.max(15, Math.min(100, Math.round(rawPaceBase * 0.82 + ppAdjustment + deathAdjustment + paceArmBonus + paceEconAdj + paceBsrAdj + paceShortagePenalty + paceOversDeficitPenalty + pacePt.totalAdj)));
+
   const rawSpinBase = weightedTopN(spinners.map((p) => p.ratings?.spinBowling || 0), [0.58, 0.42]);
   const spinBowling = spinners.length === 0
-    ? 0
-    : Math.max(15, Math.min(100, Math.round(rawSpinBase * 0.84 + leadSpinControl + spinArmBonus + spinEconAdj + spinBsrAdj + spinStyleBonus + spinQuotaBonus + spinOversPenalty)));
+    ? (ptSpinners.length > 0 ? Math.max(8, Math.min(40, spinPt.totalAdj)) : 0)
+    : Math.max(15, Math.min(100, Math.round(rawSpinBase * 0.84 + leadSpinControl + spinArmBonus + spinEconAdj + spinBsrAdj + spinStyleBonus + spinQuotaBonus + spinOversPenalty + spinPt.totalAdj)));
 
   // Overcrowding / imbalance check across the 20-over mix
   const tooMuchPace = pacers.length >= 4 && spinners.length <= 1;
@@ -823,14 +1044,22 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
     spinBowling,
     pacers,
     spinners,
-    nonQualifyingPace: paceContributors.filter((p) => p.bowlingType === 'Pace' && !qualifiesPace(p)),
-    nonQualifyingSpin: spinContributors.filter((p) => p.bowlingType === 'Spin' && !qualifiesSpin(p)),
+    ptPacers,
+    ptSpinners,
+    pacePt,
+    spinPt,
+    nonQualifyingPace: paceContributors.filter((p) => p.bowlingType === 'Pace' && !qualifiesPace(p) && !qualifiesPtPace(p)),
+    nonQualifyingSpin: spinContributors.filter((p) => p.bowlingType === 'Spin' && !qualifiesSpin(p) && !qualifiesPtSpin(p)),
     pacersCount: pacers.length,
     spinnersCount: spinners.length,
     capableCount,
+    ptBowlersCount,
+    fullCoveredOvers,
+    ptCoveredOvers,
     coveredOvers,
     partTimerOvers,
     hasSixthOption,
+    hasPtSixthOption,
     ppPacersCount,
     deathPacersCount,
     paceHasLR,
@@ -909,17 +1138,33 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
   const keeper = squad.find((p) => p.id === team.roles.wicketkeeperId) || squad[0];
   const impactPl = squad.find((p) => p.id === team.roles.impactPlayerId) || squad[0];
 
-  // Separate Playing XI and route Impact Player strictly into their matching skill units without reduction
+  // Separate Playing XI and route Impact Player strictly into their matching skill units (full or 50% part-time)
   const playingXI = squad.filter((p) => p.id !== impactPl.id);
-  const impBat = impactPl.role === 'Batsman' || impactPl.role === 'Wicketkeeper' || impactPl.role === 'All-Rounder' || (impactPl.ratings.batting || 0) >= 65;
-  const impPace = (impactPl.role === 'Bowler' || impactPl.role === 'All-Rounder') && (impactPl.ratings.paceBowling || 0) >= 55;
-  const impSpin = (impactPl.role === 'Bowler' || impactPl.role === 'All-Rounder') && (impactPl.ratings.spinBowling || 0) >= 55;
+  const impCaps = classifyPlayerCapabilities(impactPl);
+  const impBat = impCaps.countsAsBatter;
+  const impPtBat = impCaps.isPartTimeBatter;
+  const impFullBowl = impCaps.countsAsBowler;
+  const impPtBowl = impCaps.isPartTimeBowler;
+  const impPace = (impFullBowl || impPtBowl) && impactPl.bowlingType === 'Pace';
+  const impSpin = (impFullBowl || impPtBowl) && impactPl.bowlingType === 'Spin';
 
-  const battingContributors = impBat ? [...playingXI, impactPl] : playingXI;
-  const paceContributors = impPace ? [...playingXI, impactPl] : playingXI;
-  const spinContributors = impSpin ? [...playingXI, impactPl] : playingXI;
+  const xiBatters = playingXI.filter((p) => classifyPlayerCapabilities(p).countsAsBatter);
+  const xiPtBatters = playingXI.filter((p) => classifyPlayerCapabilities(p).isPartTimeBatter);
+  const xiPaceContributors = playingXI.filter((p) => {
+    const c = classifyPlayerCapabilities(p);
+    return (c.countsAsBowler || c.isPartTimeBowler) && p.bowlingType === 'Pace';
+  });
+  const xiSpinContributors = playingXI.filter((p) => {
+    const c = classifyPlayerCapabilities(p);
+    return (c.countsAsBowler || c.isPartTimeBowler) && p.bowlingType === 'Spin';
+  });
 
-  const batFit = assignBattingSlots(battingContributors);
+  const battingContributors = impBat ? [...xiBatters, impactPl] : xiBatters;
+  const partTimeBatters = impPtBat ? [...xiPtBatters, impactPl] : xiPtBatters;
+  const paceContributors = impPace ? [...xiPaceContributors, impactPl] : xiPaceContributors;
+  const spinContributors = impSpin ? [...xiSpinContributors, impactPl] : xiSpinContributors;
+
+  const batFit = assignBattingSlots(battingContributors, partTimeBatters);
   const bowlFit = evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTopN);
 
   const topOrderBatting = Math.max(
@@ -932,7 +1177,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
   );
   const lowerOrderBatting = Math.max(
     10,
-    Math.min(100, weightedTopN(batFit.lowRatings, [0.4, 0.32, 0.28]) + batFit.lowSRAdj - (batFit.naturalLowCount === 0 ? 4 : 0))
+    Math.min(100, weightedTopN(batFit.lowRatings, [0.4, 0.32, 0.28]) + batFit.lowSRAdj + batFit.ptLowDepthBonus - (batFit.naturalLowCount === 0 ? 4 : 0))
   );
 
   const paceBowling = bowlFit.paceBowling;
@@ -945,12 +1190,13 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
   if (batFit.midLowHasLR) batComboPts += 4;
   batComboPts = Math.min(50, batComboPts);
 
-  const paceArmPts = bowlFit.paceHasLR ? 25 : bowlFit.pacersCount > 0 ? 10 : 0;
-  const spinArmPts = bowlFit.spinHasLR ? 25 : bowlFit.spinnersCount > 0 ? 10 : 0;
+  const paceArmPts = bowlFit.paceHasLR ? 25 : bowlFit.pacePt.armHalfBonus > 0 ? 17 : bowlFit.pacersCount > 0 ? 10 : 0;
+  const spinArmPts = bowlFit.spinHasLR ? 25 : bowlFit.spinPt.armHalfBonus > 0 ? 17 : bowlFit.spinnersCount > 0 ? 10 : 0;
   const lrCombination = Math.min(100, batComboPts + paceArmPts + spinArmPts);
 
   // 20-Over Team Balance (100 pts max): positional fit, 20-over coverage, unit avg economy, pace/spin & phase equilibrium
-  const oversScore = (bowlFit.coveredOvers / 20) * 17 + (bowlFit.hasSixthOption ? 3 : 0);
+  const sixthOptionPts = bowlFit.hasSixthOption ? 3 : bowlFit.hasPtSixthOption ? 2 : 0;
+  const oversScore = (bowlFit.coveredOvers / 20) * 17 + sixthOptionPts;
   const mixScore =
     bowlFit.pacersCount >= 2 && bowlFit.spinnersCount >= 2
       ? 10
@@ -984,43 +1230,46 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
   const wicketkeeping = Math.min(100, Math.round(keeper.ratings.wicketkeeping || 0));
 
   // Context-aware Impact Player valuation across 1st Innings Batting, 2nd Innings Bowling, and Fielding Usage
-  const xiBowlCount = playingXI.filter((p) => {
-    const best = Math.max(p.ratings?.paceBowling || 0, p.ratings?.spinBowling || 0);
-    return best >= (p.role === 'All-Rounder' ? 60 : 62);
-  }).length;
+  const xiBowlCount = playingXI.filter((p) => classifyPlayerCapabilities(p).countsAsBowler).length;
   const xiTopCount = playingXI.filter((p) => p.battingPosition === 'Top Order' && (p.ratings?.batting || 0) >= 65).length;
   const impBestBowl = Math.max(impactPl.ratings?.paceBowling || 0, impactPl.ratings?.spinBowling || 0);
   const impBatSkill = impactPl.ratings?.batting || 0;
   const impSR = Number(impactPl.stats?.strikeRate || 0);
   const impBsr = getBowlingStrikeRate(impactPl);
-  const impBowlBsrEdge = (impPace || impSpin) && impBsr > 0
+  const impBowlBsrEdge = impFullBowl && impBsr > 0
     ? (impBsr <= 18.8 ? 3 : impBsr <= 21.5 ? 2 : impBsr >= 29.0 ? -2 : 0)
     : 0;
-  const impRescuesOvers = (impPace || impSpin) && xiBowlCount < 5;
-  const impIsDualInnings = impBat && (impPace || impSpin) && impBestBowl >= 68 && impBatSkill >= 68;
-  const impIsPureBatSub = impBat && !impPace && !impSpin;
+  const impRescuesOvers = impFullBowl && xiBowlCount < 5;
+  const impIsDualInnings = impBat && impFullBowl && impBestBowl >= 68 && impBatSkill >= 68;
+  const impIsPureBatSub = impBat && !impFullBowl && !impPtBowl;
+  const impPtBowlEdge = impBat && impPtBowl ? (Number(impactPl.stats?.economy || 99) <= 8.2 ? 3 : 2) : 0;
+  const impPtBatEdge = impFullBowl && impPtBat ? ((impactPl.ratings?.lowerOrder || 0) >= 58 && impSR >= 120 ? 3 : 2) : 0;
 
   let impactScoreRaw = (impactPl.ratings?.impact || 0) * 0.56;
   let impactUsageNote = '';
   if (impIsDualInnings) {
     impactScoreRaw += impBatSkill * 0.2 + impBestBowl * 0.2 + 7 + impBowlBsrEdge + ((impactPl.ratings?.fielding || 0) >= 82 ? 3 : 0);
     impactUsageNote = `2-Innings All-Round Impact (${impactPl.name}) lifted batting, bowling strike power, & on-field agility`;
-  } else if (impIsPureBatSub) {
+  } else if (impBat && !impFullBowl) {
     const redundantTopPen = impactPl.battingPosition === 'Top Order' && xiTopCount >= 3 ? -8 : 0;
     const srEdge = Math.round(Math.max(-5, Math.min(7, (impSR - 138) * 0.16)));
     const missingBowlPen = xiBowlCount < 5 ? -10 : 0;
-    impactScoreRaw += impBatSkill * 0.4 + srEdge + redundantTopPen + missingBowlPen;
+    impactScoreRaw += impBatSkill * 0.4 + srEdge + redundantTopPen + missingBowlPen + impPtBowlEdge;
     impactUsageNote = missingBowlPen < 0
       ? `Batting-only sub (${impactPl.name}) left the Playing XI short of 5 frontline bowlers (2nd-innings gap)`
       : redundantTopPen < 0
       ? `Batting sub (${impactPl.name}) doubled up on an already full Top Order instead of filling finisher/bowling needs`
+      : impPtBowl
+      ? `Batting Sub (${impactPl.name}) maximized power & chipped in 50% part-time bowling option`
       : `1st-Innings Batting Sub (${impactPl.name}) maximized finishing power while sitting out the fielding innings`;
-  } else if (impPace || impSpin) {
+  } else if (impFullBowl) {
     const bowlPhaseEdge = (isPPPacer(impactPl) || isDeathPacer(impactPl) || isLeftArmStyle(impactPl)) ? 4 : 0;
     const fieldAdj = (impactPl.ratings?.fielding || 0) >= 80 ? 2 : (impactPl.ratings?.fielding || 0) < 62 ? -2 : 0;
-    impactScoreRaw += impBestBowl * 0.36 + (impRescuesOvers ? 10 : 3) + bowlPhaseEdge + impBowlBsrEdge + fieldAdj;
+    impactScoreRaw += impBestBowl * 0.36 + (impRescuesOvers ? 10 : 3) + bowlPhaseEdge + impBowlBsrEdge + fieldAdj + impPtBatEdge;
     impactUsageNote = impRescuesOvers
       ? `2nd-Innings Bowling Sub (${impactPl.name}) completed the 20-over attack & fielded cleanly`
+      : impPtBat
+      ? `2nd-Innings Bowling Sub (${impactPl.name}) added specialist overs + 50% lower-order bat depth`
       : `2nd-Innings Bowling Sub (${impactPl.name}) added specialist overs & fielding depth`;
   } else {
     impactScoreRaw += Math.max(impBatSkill, impBestBowl) * 0.25 - 6;
@@ -1096,11 +1345,19 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       const chemDelta = chemFor(key);
       const chemList = chemEffectsFor(key);
       const forced = slots.filter((s) => s.battingPosition !== zoneName);
-      const namesList = slots.map((s, i) => `${s.name} (${ratings[i] ?? 0}${s.battingPosition !== zoneName ? ', out-of-pos' : ''})`).join(', ');
+      const ptLowSet = new Set(zoneName === 'Lower Order' ? (batFit.ptLowUsedIds || []) : []);
+      const namesList = slots.map((s, i) => `${s.name} (${ratings[i] ?? 0}${ptLowSet.has(s.id) ? ', 50% PT bat' : s.battingPosition !== zoneName ? ', out-of-pos' : ''})`).join(', ');
       const rows = [
         { label: 'Top 3 Slotted Unit (40% / 32% / 28%)', value: `${basePts}`, detail: namesList || 'No qualified batters slotted' },
         { label: 'Tempo & Average (SR + AVG)', value: signedPts(srAdj), detail: `Unit Avg ${avgSR || '-'} SR, ${avgBatAvg || '-'} AVG` }
       ];
+      if (zoneName === 'Lower Order' && batFit.ptLowDepthBonus > 0) {
+        rows.push({
+          label: 'Part-Time Tail Batting Depth (50%)',
+          value: signedPts(batFit.ptLowDepthBonus),
+          detail: (batFit.ptBatDepthContributors || []).map((x) => `${x.name} (${x.stats?.runs || 0}R @ ${x.stats?.strikeRate || 0} SR)`).join(', ')
+        });
+      }
       if (synergy !== null) {
         rows.push({
           label: zoneName === 'Top Order' ? 'Top-Order LHB/RHB Combo' : 'Mid/Lower LHB/RHB Combo',
@@ -1142,6 +1399,13 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
           { label: 'Avg Pace Economy', value: signedPts(bowlFit.paceEconAdj), detail: `${bowlFit.avgPaceEcon} avg economy (<=7.40 +4, <=7.85 +2, >8.35 penalty)` },
           { label: 'Avg Pace Strike Rate', value: signedPts(bowlFit.paceBsrAdj), detail: `${bowlFit.avgPaceStrikeRate || '-'} avg B.SR (<=17.8 +5, <=19.6 +3, <=22.0 +1)` }
         ];
+    if (bowlFit.ptPacers.length > 0 && bowlFit.pacePt.totalAdj !== 0) {
+      paceRows.push({
+        label: 'Part-Time Pace Support (50% Effect)',
+        value: signedPts(bowlFit.pacePt.totalAdj),
+        detail: bowlFit.pacePt.details.join('; ') || `${bowlFit.ptPacers.map((p) => p.name).join(', ')} (excluded from primary 5-bowler quota)`
+      });
+    }
     if (bowlFit.paceShortagePenalty + bowlFit.paceOversDeficitPenalty !== 0) {
       paceRows.push({
         label: 'Pacer Shortage / Over Deficit',
@@ -1152,8 +1416,10 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     if (paceChem !== 0) {
       paceRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(paceChem), detail: chemEffectsFor('paceBowling').join(', ') });
     }
-    const paceNonQNote = bowlFit.nonQualifyingPace.length > 0
-      ? `${bowlFit.nonQualifyingPace.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} fell below the 60 pace all-rounder cutoff and did not count. `
+    const paceNonQNote = bowlFit.ptPacers.length > 0
+      ? `${bowlFit.ptPacers.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} contributed as Part-Time Bowler(s) at 50% effect (excluded from primary 5-bowler quota). `
+      : bowlFit.nonQualifyingPace.length > 0
+      ? `${bowlFit.nonQualifyingPace.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} did not meet pace bowler/part-timer thresholds. `
       : '';
     const paceTipParts = [];
     if (bowlFit.ppPacersCount < 2) paceTipParts.push('more Powerplay strike bowlers');
@@ -1190,11 +1456,20 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
           { label: 'Avg Spin Economy', value: signedPts(bowlFit.spinEconAdj), detail: `${bowlFit.avgSpinEcon} avg econ (<=6.95 +4, <=7.45 +2, <=7.95 0, <=8.40 -3, >8.40 -6)` },
           { label: 'Avg Spin Strike Rate', value: signedPts(bowlFit.spinBsrAdj), detail: `${bowlFit.avgSpinStrikeRate || '-'} avg B.SR (<=18.8 +5, <=21.0 +3, <=23.6 +1)` }
         ];
+    if (bowlFit.ptSpinners.length > 0 && bowlFit.spinPt.totalAdj !== 0) {
+      spinRows.push({
+        label: 'Part-Time Spin Support (50% Effect)',
+        value: signedPts(bowlFit.spinPt.totalAdj),
+        detail: bowlFit.spinPt.details.join('; ') || `${bowlFit.ptSpinners.map((p) => p.name).join(', ')} (excluded from primary 5-bowler quota)`
+      });
+    }
     if (spinChem !== 0) {
       spinRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(spinChem), detail: chemEffectsFor('spinBowling').join(', ') });
     }
-    const spinNonQNote = bowlFit.nonQualifyingSpin.length > 0
-      ? `${bowlFit.nonQualifyingSpin.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} did not reach the 60 spin cutoff for All-Rounders and did not count. `
+    const spinNonQNote = bowlFit.ptSpinners.length > 0
+      ? `${bowlFit.ptSpinners.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} contributed as Part-Time Bowler(s) at 50% effect (excluded from primary 5-bowler quota). `
+      : bowlFit.nonQualifyingSpin.length > 0
+      ? `${bowlFit.nonQualifyingSpin.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} did not meet spin bowler/part-timer thresholds. `
       : '';
     const spinTips = [];
     if (!bowlFit.hasWristOrMystery || !bowlFit.hasFingerOrOrtho) {
@@ -1216,8 +1491,8 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       { label: 'Batting LHB/RHB Balance', value: `${batComboPts - (batFit.topHasLR ? 4 : 0) - (batFit.midLowHasLR ? 4 : 0)}/42`, detail: `${batFit.lhbCount} LHB / ${batFit.rhbCount} RHB (>=3 of each earns max 42)` },
       { label: 'Top-Order L/R Pairing', value: batFit.topHasLR ? '+4' : '0', detail: batFit.topHasLR ? 'Both LHB and RHB in Top Order' : 'Single hand in Top Order (misses +4)' },
       { label: 'Middle/Lower L/R Pairing', value: batFit.midLowHasLR ? '+4' : '0', detail: batFit.midLowHasLR ? 'Both LHB and RHB in Mid/Lower' : 'Single hand in Mid/Lower (misses +4)' },
-      { label: 'Pace L/R Arm Variation', value: `${paceArmPts}/25`, detail: bowlFit.paceHasLR ? 'Left-arm + Right-arm pace present' : 'Missing Left/Right pace pair (25 max)' },
-      { label: 'Spin L/R Arm Variation', value: `${spinArmPts}/25`, detail: bowlFit.spinHasLR ? 'Left-arm + Right-arm spin present' : 'Missing Left/Right spin pair (25 max)' }
+      { label: 'Pace L/R Arm Variation', value: `${paceArmPts}/25`, detail: bowlFit.paceHasLR ? 'Left-arm + Right-arm pace present' : bowlFit.pacePt.armHalfBonus > 0 ? 'Opposite arm covered via Part-Time Pace (50% = 17/25)' : 'Missing Left/Right pace pair (25 max)' },
+      { label: 'Spin L/R Arm Variation', value: `${spinArmPts}/25`, detail: bowlFit.spinHasLR ? 'Left-arm + Right-arm spin present' : bowlFit.spinPt.armHalfBonus > 0 ? 'Opposite arm covered via Part-Time Spin (50% = 17/25)' : 'Missing Left/Right spin pair (25 max)' }
     ];
     const lrMissing = [];
     if (Math.min(batFit.lhbCount, batFit.rhbCount) < 3) lrMissing.push('more balanced LHB/RHB batting');
@@ -1232,7 +1507,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     // Overall Balance breakdown
     const balChem = chemFor('overallBalance');
     const balRows = [
-      { label: '20-Over Bowling Coverage', value: `${Math.round(oversScore)}/20`, detail: `${bowlFit.capableCount} capable bowlers covering ${bowlFit.coveredOvers}/20 overs${bowlFit.hasSixthOption ? ' (+3 6th option)' : ''}` },
+      { label: '20-Over Bowling Coverage', value: `${Math.round(oversScore)}/20`, detail: `${bowlFit.capableCount} primary bowlers (${bowlFit.fullCoveredOvers} overs)${bowlFit.ptCoveredOvers > 0 ? ` + ${bowlFit.ptBowlersCount} part-timer (${bowlFit.ptCoveredOvers} overs)` : ''}${bowlFit.hasSixthOption ? ' (+3 6th option)' : bowlFit.hasPtSixthOption ? ' (+2 PT 6th option)' : ''}` },
       { label: 'Pace + Spin Mix', value: `${mixScore}/10`, detail: `${bowlFit.pacersCount} Pacers + ${bowlFit.spinnersCount} Spinners (2+ of each = 10)` },
       { label: 'Batting Slot & Phase Fit', value: signedPts(positionCoverageScore), detail: `Natural ${batFit.naturalTopCount} Top / ${batFit.naturalMidCount} Mid / ${batFit.naturalLowCount} Low; PP=${bowlFit.ppPacersCount}, Death=${bowlFit.deathPacersCount}` },
       { label: 'All-Bowler Econ & Strike Rate', value: signedPts(bowlFit.allEconAdj + bowlFit.allBsrAdj), detail: `All ${bowlFit.capableCount} bowlers avg ${bowlFit.avgAllEcon} Econ (${signedPts(bowlFit.allEconAdj)}), ${bowlFit.avgAllStrikeRate || '-'} B.SR (${signedPts(bowlFit.allBsrAdj)})` },
@@ -1499,7 +1774,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
 
 function compareSerializedSquadPlayers(a, b) {
   const rankOf = (p) => {
-    if (!p || p.role === 'Bowler') return 4;
+    if (!p || (p.displayRole || p.role) === 'Bowler') return 4;
     if (p.battingPosition === 'Top Order') return 1;
     if (p.battingPosition === 'Middle Order') return 2;
     return 3;
@@ -1536,10 +1811,12 @@ function serializePlayerPublic(player, includeRatings = false, includeSpotlight 
   const scouting = getCachedScouting(player);
   const base = {
     id: player.id, name: player.name, country: player.country, isOverseas: player.isOverseas,
-    era: player.era, role: player.role, battingStyle: player.battingStyle, bowlingStyle: player.bowlingStyle,
+    era: player.era, role: player.role, displayRole: scouting.displayRole,
+    battingStyle: player.battingStyle, bowlingStyle: player.bowlingStyle,
     battingPosition: player.battingPosition, bowlingType: player.bowlingType,
-    roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag,
+    roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag, partTimerTag: scouting.partTimerTag,
     countsAsBatter: scouting.countsAsBatter, countsAsBowler: scouting.countsAsBowler,
+    isPartTimeBatter: scouting.isPartTimeBatter, isPartTimeBowler: scouting.isPartTimeBowler,
     stats: player.stats, basePrice: player.basePrice, boughtPrice: player.boughtPrice ?? null, boughtRound: player.boughtRound ?? null
   };
   if (includeSpotlight) {

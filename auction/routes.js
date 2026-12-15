@@ -18,12 +18,18 @@ function buildLocalFallbackCard(player) {
     isOverseas: player.isOverseas,
     era: player.era,
     role: player.role,
+    displayRole: scouting.displayRole,
     battingStyle: player.battingStyle,
     bowlingStyle: player.bowlingStyle,
     battingPosition: player.battingPosition,
     bowlingType: player.bowlingType,
     roleTag: scouting.roleTag,
     specialtyTag: scouting.specialtyTag,
+    partTimerTag: scouting.partTimerTag,
+    countsAsBatter: scouting.countsAsBatter,
+    countsAsBowler: scouting.countsAsBowler,
+    isPartTimeBatter: scouting.isPartTimeBatter,
+    isPartTimeBowler: scouting.isPartTimeBowler,
     scoutSpotlight: scouting.scoutSpotlight,
     stats: player.stats,
     basePrice: player.basePrice,
@@ -31,18 +37,35 @@ function buildLocalFallbackCard(player) {
   };
 }
 
+function overlayLiveScoutingOnCard(card, player) {
+  if (!card || !player) return card;
+  const scouting = buildPlayerScoutingProfile(player);
+  return {
+    ...card,
+    displayRole: scouting.displayRole,
+    roleTag: scouting.roleTag,
+    specialtyTag: scouting.specialtyTag,
+    partTimerTag: scouting.partTimerTag,
+    countsAsBatter: scouting.countsAsBatter,
+    countsAsBowler: scouting.countsAsBowler,
+    isPartTimeBatter: scouting.isPartTimeBatter,
+    isPartTimeBowler: scouting.isPartTimeBowler,
+    scoutSpotlight: scouting.scoutSpotlight
+  };
+}
+
 async function getCachedMasterCard(getDb, player) {
   if (!player?.id) return null;
   const cached = cardMemoryCache.get(player.id);
   if (cached && Date.now() - cached.fetchedAt < CARD_CACHE_TTL_MS) {
-    return cached.card;
+    return overlayLiveScoutingOnCard(cached.card, player);
   }
   const db = typeof getDb === 'function' ? getDb() : null;
   if (db) {
     try {
       const snap = await db.collection(CARDS_COLLECTION).doc(player.id).get();
       if (snap.exists) {
-        const card = snap.data();
+        const card = overlayLiveScoutingOnCard(snap.data(), player);
         cardMemoryCache.set(player.id, { card, fetchedAt: Date.now() });
         return card;
       }

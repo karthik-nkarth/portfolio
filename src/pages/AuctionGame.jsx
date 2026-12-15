@@ -78,14 +78,17 @@ const formatINR = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
 function getPlayerStatFlags(player, stats) {
   const st = stats || player?.stats || {};
   const wkts = Number(st.wickets || 0);
+  const runs = Number(st.runs || 0);
+  const isPartTimeBat = Boolean(player?.isPartTimeBatter);
+  const isPartTimeBowl = Boolean(player?.isPartTimeBowler);
   const showBat = player?.countsAsBatter !== undefined
-    ? Boolean(player.countsAsBatter)
-    : player?.role !== 'Bowler';
+    ? Boolean(player.countsAsBatter || isPartTimeBat)
+    : (player?.role !== 'Bowler' || runs >= 180);
   const showBowl = player?.countsAsBowler !== undefined
-    ? Boolean(player.countsAsBowler)
+    ? Boolean(player.countsAsBowler || isPartTimeBowl)
     : (player?.role === 'Bowler' ||
-      (player?.role === 'All-Rounder' && Boolean(player?.specialtyTag || (player?.bowlingType && player.bowlingType !== 'None' && wkts >= 15))));
-  return { showBat, showBowl };
+      (player?.role === 'All-Rounder' && Boolean(player?.specialtyTag || (player?.bowlingType && player.bowlingType !== 'None' && wkts >= 3))));
+  return { showBat, showBowl, isPartTimeBat, isPartTimeBowl };
 }
 
 function getPlayerStatBoxes(player, stats) {
@@ -130,7 +133,7 @@ function getPlayerStatBoxes(player, stats) {
 }
 
 function getBowlingArmBadge(player, stats) {
-  const { showBowl } = getPlayerStatFlags(player, stats);
+  const { showBowl, isPartTimeBowl } = getPlayerStatFlags(player, stats);
   const style = player?.bowlingStyle || '';
   if (!showBowl || !style || style === 'None') return null;
   const isLeft = /left-arm|slow left/i.test(style);
@@ -143,11 +146,12 @@ function getBowlingArmBadge(player, stats) {
   const typeTag = player?.bowlingType === 'Pace' ? 'PACE' : player?.bowlingType === 'Spin' ? 'SPIN' : 'BOWL';
   return {
     isLeft,
+    isPartTime: isPartTimeBowl,
     label: isLeft ? `🤚 LEFT-ARM ${typeTag}` : `RIGHT-ARM ${typeTag}`,
     shortLabel: isLeft ? `L-ARM ${typeTag}` : `R-ARM ${typeTag}`,
     spinSub,
     spinSubClass,
-    title: style
+    title: isPartTimeBowl ? `Part-Time Bowler: ${style}` : style
   };
 }
 
@@ -175,7 +179,7 @@ const SQUAD_ORDER_GROUPS = [
 
 function getSquadOrderKey(player) {
   if (!player) return 'mid';
-  if (player.role === 'Bowler') return 'bowl';
+  if ((player.displayRole || player.role) === 'Bowler') return 'bowl';
   if (player.battingPosition === 'Top Order') return 'open';
   if (player.battingPosition === 'Middle Order') return 'mid';
   return 'low';
@@ -214,16 +218,17 @@ function groupSquadByOrder(squad = []) {
 
 function PlayerRoleIcons({ player }) {
   if (!player) return null;
-  const { showBat: isBatCapable, showBowl } = getPlayerStatFlags(player);
+  const { showBat: isBatCapable, showBowl, isPartTimeBat, isPartTimeBowl } = getPlayerStatFlags(player);
   const isLHB = player.battingStyle === 'LHB';
-  const batCode = isLHB ? 'LHB' : 'RHB';
+  const batCode = `${isLHB ? 'LHB' : 'RHB'}${isPartTimeBat ? ' (Part-Time)' : ''}`;
   const isPace = showBowl && player.bowlingType === 'Pace';
   const isSpin = showBowl && player.bowlingType === 'Spin';
   const isLeftArm = /left-arm|slow left/i.test(player.bowlingStyle || '');
   const armPrefix = isLeftArm ? 'LH' : 'RH';
   const isOffOrOrtho = /offbreak|orthodox/i.test(player.bowlingStyle || '') && !/legbreak|googly|wrist|mystery/i.test(player.bowlingStyle || '');
-  const spinCode = `${armPrefix}.${isOffOrOrtho ? 'OS' : 'LS'}`;
-  const paceCode = `${armPrefix}.PACE`;
+  const ptSuffix = isPartTimeBowl ? ' (Part-Time)' : '';
+  const spinCode = `${armPrefix}.${isOffOrOrtho ? 'OS' : 'LS'}${ptSuffix}`;
+  const paceCode = `${armPrefix}.PACE${ptSuffix}`;
   const isWK = player.role === 'Wicketkeeper';
 
   return (
@@ -234,7 +239,7 @@ function PlayerRoleIcons({ player }) {
         </span>
       )}
       {isBatCapable && (
-        <span className="ag-role-sym" data-tip={batCode} title={batCode} aria-label={batCode}>
+        <span className={`ag-role-sym ${isPartTimeBat ? 'is-parttime' : ''}`.trim()} data-tip={batCode} title={batCode} aria-label={batCode}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style={{ transform: isLHB ? 'scaleX(-1)' : 'none' }}>
             {/* Realistic cricket bat handle + willow blade angled cleanly right (RHB) or flipped left (LHB) */}
             <path d="M4.2 19.8l3.6-3.6" stroke="#38bdf8" strokeWidth="2.5" strokeLinecap="round" />
@@ -252,7 +257,7 @@ function PlayerRoleIcons({ player }) {
         </span>
       )}
       {isPace && (
-        <span className="ag-role-sym" data-tip={paceCode} title={paceCode} aria-label={paceCode}>
+        <span className={`ag-role-sym ${isPartTimeBowl ? 'is-parttime' : ''}`.trim()} data-tip={paceCode} title={paceCode} aria-label={paceCode}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <path d="M2 8.2h4.2M1.2 12h4.6M2.4 15.8h4" stroke="#cbd5e1" strokeWidth="1.7" strokeLinecap="round" />
             <circle cx="15.2" cy="12" r="6.4" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.1" />
@@ -261,7 +266,7 @@ function PlayerRoleIcons({ player }) {
         </span>
       )}
       {isSpin && (
-        <span className="ag-role-sym" data-tip={spinCode} title={spinCode} aria-label={spinCode}>
+        <span className={`ag-role-sym ${isPartTimeBowl ? 'is-parttime' : ''}`.trim()} data-tip={spinCode} title={spinCode} aria-label={spinCode}>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <circle cx="12" cy="12" r="5.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.1" />
             <path d="M10.1 7.6c1.3 2.8 1.3 6 0 8.8" fill="none" stroke="#334155" strokeWidth="1.2" strokeDasharray="1.6 1.2" />
@@ -276,10 +281,12 @@ function PlayerRoleIcons({ player }) {
 }
 
 function summarizeLR(squad = []) {
-  const lhb = squad.filter((x) => getPlayerStatFlags(x).showBat && x.battingStyle === 'LHB').length;
-  const rhb = squad.filter((x) => getPlayerStatFlags(x).showBat && x.battingStyle === 'RHB').length;
-  const lArm = squad.filter((x) => getPlayerStatFlags(x).showBowl && /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
-  const rArm = squad.filter((x) => getPlayerStatFlags(x).showBowl && x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
+  const isFullBat = (x) => (x?.countsAsBatter !== undefined ? Boolean(x.countsAsBatter) : getPlayerStatFlags(x).showBat);
+  const isFullBowl = (x) => (x?.countsAsBowler !== undefined ? Boolean(x.countsAsBowler) : getPlayerStatFlags(x).showBowl);
+  const lhb = squad.filter((x) => isFullBat(x) && x.battingStyle === 'LHB').length;
+  const rhb = squad.filter((x) => isFullBat(x) && x.battingStyle === 'RHB').length;
+  const lArm = squad.filter((x) => isFullBowl(x) && /left-arm|slow left/i.test(x.bowlingStyle || '')).length;
+  const rArm = squad.filter((x) => isFullBowl(x) && x.bowlingStyle && x.bowlingStyle !== 'None' && !/left-arm|slow left/i.test(x.bowlingStyle)).length;
   return { lhb, rhb, lArm, rArm };
 }
 
@@ -2663,7 +2670,8 @@ function AuctionGameInner() {
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       {p.roleTag && <span className="ag-pill ag-pill-pos">{p.roleTag}</span>}
                       {p.specialtyTag && <span className="ag-pill ag-pill-spec">{p.specialtyTag}</span>}
-                      <span className="ag-pill ag-pill-role">{p.role}</span>
+                      {p.partTimerTag && <span className="ag-pill ag-pill-parttimer" title="Contributes at 50% weight in secondary skill; does not count as primary 5th bowler">{p.partTimerTag}</span>}
+                      <span className="ag-pill ag-pill-role">{p.displayRole || p.role}</span>
                     </div>
                   </div>
 
@@ -2691,7 +2699,7 @@ function AuctionGameInner() {
                               className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`}
                               title={armBadge.title}
                             >
-                              {armBadge.label}
+                              {armBadge.label}{armBadge.isPartTime ? ' (PT)' : ''}
                             </span>
                             {armBadge.spinSub && (
                               <span
@@ -2979,7 +2987,7 @@ function AuctionGameInner() {
                       {[...me.squad].sort(compareSquadPlayers).map((sp) => {
                         const badge = SQUAD_ORDER_GROUPS.find((g) => g.key === getSquadOrderKey(sp))?.badge || 'MID';
                         return (
-                          <option key={sp.id} value={sp.id}>[{badge}] {sp.isOverseas ? '✈️ ' : ''}{sp.name} ({sp.role} • {sp.country})</option>
+                          <option key={sp.id} value={sp.id}>[{badge}] {sp.isOverseas ? '✈️ ' : ''}{sp.name} ({sp.displayRole || sp.role}{sp.partTimerTag ? ` - ${sp.partTimerTag}` : ''} • {sp.country})</option>
                         );
                       })}
                     </select>
@@ -3482,6 +3490,7 @@ function AuctionGameInner() {
                   </span>
                   {inspectedPlayer.roleTag && <span className="ag-pill ag-pill-pos">{inspectedPlayer.roleTag}</span>}
                   {inspectedPlayer.specialtyTag && <span className="ag-pill ag-pill-spec">{inspectedPlayer.specialtyTag}</span>}
+                  {inspectedPlayer.partTimerTag && <span className="ag-pill ag-pill-parttimer">{inspectedPlayer.partTimerTag}</span>}
                 </div>
                 <button type="button" className="ag-icon-btn" onClick={() => setInspectedPlayer(null)}>✕</button>
               </div>
@@ -3493,7 +3502,7 @@ function AuctionGameInner() {
                   </div>
                   <div className="ag-mini-info">
                     <h2 className="ag-mini-name">{inspectedPlayer.name}</h2>
-                    <div className="ag-muted" style={{ fontSize: '0.82rem' }}>{inspectedPlayer.role} • {inspectedPlayer.country}</div>
+                    <div className="ag-muted" style={{ fontSize: '0.82rem' }}>{inspectedPlayer.displayRole || inspectedPlayer.role}{inspectedPlayer.partTimerTag ? ` (${inspectedPlayer.partTimerTag})` : ''} • {inspectedPlayer.country}</div>
                     {inspectedPlayer.boughtPrice ? (
                       <span className="ag-mini-price">Drafted {formatINR(inspectedPlayer.boughtPrice)}</span>
                     ) : null}
@@ -3507,8 +3516,8 @@ function AuctionGameInner() {
                     if (!armBadge) return null;
                     return (
                       <>
-                        <span className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`}>
-                          {armBadge.shortLabel}
+                        <span className={`ag-pill ${armBadge.isLeft ? 'ag-pill-arm-left' : 'ag-pill-arm-right'}`} title={armBadge.title}>
+                          {armBadge.shortLabel}{armBadge.isPartTime ? ' (PT)' : ''}
                         </span>
                         {armBadge.spinSub && (
                           <span className={`ag-pill ${armBadge.spinSubClass}`}>

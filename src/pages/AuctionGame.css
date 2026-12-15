@@ -979,6 +979,8 @@
 .ag-pill-role { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
 .ag-pill-pos { background: rgba(56, 189, 248, 0.16); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.42); }
 .ag-pill-spec { background: rgba(249, 115, 22, 0.18); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.42); }
+.ag-pill-parttimer { background: rgba(234, 179, 8, 0.16); color: #fde047; border: 1px dashed rgba(250, 204, 21, 0.55); }
+.ag-role-sym.is-parttime { opacity: 0.85; border-style: dashed; border-color: rgba(250, 204, 21, 0.52); }
 .ag-pill-disq { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.55); }
 .ag-pill-arm-left { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.5); }
 .ag-pill-arm-right { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); }

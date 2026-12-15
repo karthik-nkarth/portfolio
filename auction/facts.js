@@ -71,7 +71,7 @@ const CURATED_PLAYER_FACTS = {
   ramandeep: 'Starred in KKR’s 2024 title triumph with fearless 180+ SR finishing cameos and athletic boundary fielding.'
 };
 
-export function getPlayerFunFact(player) {
+export function getPlayerFunFact(player, caps = null) {
   if (!player) return '';
   if (CURATED_PLAYER_FACTS[player.id]) return CURATED_PLAYER_FACTS[player.id];
 
@@ -83,7 +83,13 @@ export function getPlayerFunFact(player) {
   const econ = Number(st.economy || 0);
   const prime = String(player.primeNote || '').replace(/^[^•]*•\s*/, '').trim();
 
-  if (player.role === 'Bowler') {
+  if (caps?.isPartTimeBowler) {
+    return `${prime ? `${prime} - ` : ''}Frontline batter and part-time bowling option with ${runs.toLocaleString('en-IN')} IPL runs and ${wkts} wickets in ${matches} games.`;
+  }
+  if (caps?.isPartTimeBatter) {
+    return `${prime ? `${prime} - ` : ''}Frontline wicket-taker who chips in with lower-order runs - ${wkts} wickets (${econ.toFixed(2)} econ) and ${runs.toLocaleString('en-IN')} runs in ${matches} games.`;
+  }
+  if (player.role === 'Bowler' || caps?.displayRole === 'Bowler') {
     return `${prime ? `${prime} - ` : ''}Claimed ${wkts} IPL wickets across ${matches} matches at ${econ.toFixed(2)} economy.`;
   }
   if (player.role === 'All-Rounder') {
