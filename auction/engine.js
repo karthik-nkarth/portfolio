@@ -774,7 +774,7 @@ export function buildPlayerScoutingProfile(player) {
         : 'Lower Order Batsman';
   } else if (isPartTimeBatter) {
     displayRole = 'Bowler';
-    partTimerTag = 'Part-Timer: Batsman';
+    partTimerTag = `Part-Timer: ${pos} Bat`;
     roleTag = player.bowlingType === 'Pace' ? paceSpecialty : spinSpecialty;
   } else if (player.role === 'Batsman' || player.role === 'Wicketkeeper') {
     displayRole = player.role;
