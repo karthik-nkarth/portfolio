@@ -2668,7 +2668,7 @@ function AuctionGameInner() {
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       {p.roleTag && <span className="ag-pill ag-pill-pos">{p.roleTag}</span>}
                       {p.specialtyTag && <span className="ag-pill ag-pill-spec">{p.specialtyTag}</span>}
-                      {p.partTimerTag && <span className="ag-pill ag-pill-parttimer" title="Contributes at 50% weight in secondary skill; does not count as primary 5th bowler">{p.partTimerTag}</span>}
+                      {p.partTimerTag && <span className="ag-pill ag-pill-parttimer" title="Contributes at 25% weight in secondary skill; counts 1/1 in L/R balance; excluded from primary 5th bowler">{p.partTimerTag}</span>}
                       <span className="ag-pill ag-pill-role">{p.displayRole || p.role}</span>
                     </div>
                   </div>

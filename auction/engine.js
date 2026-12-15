@@ -551,16 +551,10 @@ function assignBattingSlots(battingContributors, partTimeBatters = []) {
   }
   const ptUsedIdSet = new Set(ptLowUsed.map((x) => x.id));
 
-  // Unslotted lower-order part-time batters still add a 50% batting-depth cushion to Lower Order
+  // Unslotted lower-order part-time batters still add a light 25% batting-depth cushion to Lower Order
   const unusedPtBatters = sortedPtBatters.filter((p) => !ptUsedIdSet.has(p.id));
-  let ptLowDepthBonus = 0;
-  for (const pt of unusedPtBatters.slice(0, 2)) {
-    const lowR = pt.ratings?.lowerOrder || 0;
-    const sr = Number(pt.stats?.strikeRate || 0);
-    if (lowR >= 58 && sr >= 120) ptLowDepthBonus += 2;
-    else if (lowR >= 46 && sr >= 112) ptLowDepthBonus += 1;
-  }
-  ptLowDepthBonus = Math.min(3, ptLowDepthBonus);
+  const bestUnusedPt = unusedPtBatters[0];
+  const ptLowDepthBonus = bestUnusedPt && (bestUnusedPt.ratings?.lowerOrder || 0) >= 52 && Number(bestUnusedPt.stats?.strikeRate || 0) >= 115 ? 1 : 0;
 
   const topHasLR = topSlots.some(isLeftBat) && topSlots.some(isRightBat);
   const midLowPool = [...midSlots, ...lowSlots, ...partTimeBatters];
@@ -595,7 +589,7 @@ function assignBattingSlots(battingContributors, partTimeBatters = []) {
   const lowSRAdj = Math.round(clamp(-7, 6, (lowAvgSR - 142) * 0.20)) + lowBatAvgAdj;
 
   const lowRatings = lowSlots.map((p) =>
-    ptUsedIdSet.has(p.id) ? Math.round(effScore(p, 'Lower Order') * 0.5) : effScore(p, 'Lower Order')
+    ptUsedIdSet.has(p.id) ? Math.round(effScore(p, 'Lower Order') * 0.25) : effScore(p, 'Lower Order')
   );
 
   return {
@@ -952,10 +946,10 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
   const spinQuotaBonus = spinners.length >= 2 ? 2 : spinners.length === 1 ? -8 : 0;
   const spinOversPenalty = partTimerOvers > 0 && spinners.length <= 1 ? -4 : 0;
 
-  // Shared 50%-weight part-timer unit contribution
+  // Shared 25%-weight part-timer unit contribution
   const scorePartTimeUnit = ({ mainList, ptList, slotWeights, scaleFactor, skillKey, hasLR, hasStyleBonus, isSpinUnit }) => {
     if (!ptList || ptList.length === 0) {
-      return { totalAdj: 0, unitPtAdj: 0, armHalfBonus: 0, styleHalfBonus: 0, details: [] };
+      return { totalAdj: 0, unitPtAdj: 0, styleQuarterBonus: 0, details: [] };
     }
     let unitPtAdj = 0;
     const details = [];
@@ -965,11 +959,11 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
       const pt = ptList[idx];
       const skill = pt.ratings?.[skillKey] || 0;
       const econ = Number(pt.stats?.economy || 0);
-      const baseSlotPts = Math.round(skill * 0.5 * slotWeights[slot] * scaleFactor);
-      const econEdge = econ > 0 ? (econ <= 7.8 ? 1 : econ >= 9.7 && capableCount < 5 ? -1 : 0) : 0;
+      const baseSlotPts = Math.round(skill * 0.25 * slotWeights[slot] * scaleFactor);
+      const econEdge = econ > 0 ? (econ <= 7.6 ? 1 : econ >= 9.7 && capableCount < 5 ? -1 : 0) : 0;
       const pts = Math.max(1, baseSlotPts + econEdge);
       unitPtAdj += pts;
-      details.push(`${pt.name} (${skill}, ${econ > 0 ? econ.toFixed(2) + ' Econ' : '-'}, 50% fill +${pts})`);
+      details.push(`${pt.name} (${skill}, ${econ > 0 ? econ.toFixed(2) + ' Econ' : '-'}, 25% fill +${pts})`);
     }
 
     let depthPts = 0;
@@ -978,31 +972,30 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
       const skill = pt.ratings?.[skillKey] || 0;
       const econ = Number(pt.stats?.economy || 0);
       let pts = 0;
-      if (econ > 0 && econ <= 7.8) pts = 2;
-      else if (econ > 0 && econ <= 8.5) pts = 1;
-      else if (skill >= 45 && econ > 0 && econ <= 9.3) pts = 1;
+      if (econ > 0 && econ <= 8.2) pts = 1;
+      else if (skill >= 48 && econ > 0 && econ <= 9.0) pts = 1;
       else if (econ >= 9.7 && capableCount < 5) pts = -1;
       depthPts += pts;
       if (pts !== 0) {
-        details.push(`${pt.name} (${skill}, ${econ.toFixed(2)} Econ, 50% depth ${pts > 0 ? '+' : ''}${pts})`);
+        details.push(`${pt.name} (${skill}, ${econ.toFixed(2)} Econ, 25% depth ${pts > 0 ? '+' : ''}${pts})`);
       }
     }
-    unitPtAdj += Math.max(-2, Math.min(3, depthPts));
+    unitPtAdj += Math.max(-1, Math.min(1, depthPts));
 
-    let styleHalfBonus = 0;
+    let styleQuarterBonus = 0;
     if (isSpinUnit && !hasStyleBonus && mainList.length > 0) {
       const ptHasWrist = ptList.some((p) => /legbreak|wrist|mystery|googly/i.test(p.bowlingStyle || ''));
       const ptHasFinger = ptList.some((p) => /offbreak|orthodox/i.test(p.bowlingStyle || ''));
       if ((hasWristOrMystery && ptHasFinger) || (hasFingerOrOrtho && ptHasWrist)) {
-        styleHalfBonus = 2;
+        styleQuarterBonus = 1;
       }
     }
-    if (styleHalfBonus > 0) details.push('50% Wrist+Finger spin variety (+2)');
+    if (styleQuarterBonus > 0) details.push('25% Wrist+Finger spin variety (+1)');
 
     return {
-      totalAdj: unitPtAdj + styleHalfBonus,
+      totalAdj: unitPtAdj + styleQuarterBonus,
       unitPtAdj,
-      styleHalfBonus,
+      styleQuarterBonus,
       details
     };
   };
@@ -1030,12 +1023,12 @@ function evaluateBowlingBlueprint(paceContributors, spinContributors, weightedTo
 
   const rawPaceBase = weightedTopN(pacers.map((p) => p.ratings?.paceBowling || 0), [0.45, 0.33, 0.22]);
   const paceBowling = pacers.length === 0
-    ? (ptPacers.length > 0 ? Math.max(8, Math.min(40, pacePt.totalAdj)) : 0)
+    ? (ptPacers.length > 0 ? Math.max(4, Math.min(20, pacePt.totalAdj)) : 0)
     : Math.max(15, Math.min(100, Math.round(rawPaceBase * 0.82 + ppAdjustment + deathAdjustment + paceArmBonus + paceEconAdj + paceBsrAdj + paceShortagePenalty + paceOversDeficitPenalty + pacePt.totalAdj)));
 
   const rawSpinBase = weightedTopN(spinners.map((p) => p.ratings?.spinBowling || 0), [0.58, 0.42]);
   const spinBowling = spinners.length === 0
-    ? (ptSpinners.length > 0 ? Math.max(8, Math.min(40, spinPt.totalAdj)) : 0)
+    ? (ptSpinners.length > 0 ? Math.max(4, Math.min(20, spinPt.totalAdj)) : 0)
     : Math.max(15, Math.min(100, Math.round(rawSpinBase * 0.84 + leadSpinControl + spinArmBonus + spinEconAdj + spinBsrAdj + spinStyleBonus + spinQuotaBonus + spinOversPenalty + spinPt.totalAdj)));
 
   // Overcrowding / imbalance check across the 20-over mix
@@ -1242,8 +1235,8 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
   const impRescuesOvers = impFullBowl && xiBowlCount < 5;
   const impIsDualInnings = impBat && impFullBowl && impBestBowl >= 68 && impBatSkill >= 68;
   const impIsPureBatSub = impBat && !impFullBowl && !impPtBowl;
-  const impPtBowlEdge = impBat && impPtBowl ? (Number(impactPl.stats?.economy || 99) <= 8.2 ? 3 : 2) : 0;
-  const impPtBatEdge = impFullBowl && impPtBat ? ((impactPl.ratings?.lowerOrder || 0) >= 58 && impSR >= 120 ? 3 : 2) : 0;
+  const impPtBowlEdge = impBat && impPtBowl ? 1 : 0;
+  const impPtBatEdge = impFullBowl && impPtBat ? 1 : 0;
 
   let impactScoreRaw = (impactPl.ratings?.impact || 0) * 0.56;
   let impactUsageNote = '';
@@ -1260,7 +1253,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       : redundantTopPen < 0
       ? `Batting sub (${impactPl.name}) doubled up on an already full Top Order instead of filling finisher/bowling needs`
       : impPtBowl
-      ? `Batting Sub (${impactPl.name}) maximized power & chipped in 50% part-time bowling option`
+      ? `Batting Sub (${impactPl.name}) maximized power & chipped in 25% part-time bowling option`
       : `1st-Innings Batting Sub (${impactPl.name}) maximized finishing power while sitting out the fielding innings`;
   } else if (impFullBowl) {
     const bowlPhaseEdge = (isPPPacer(impactPl) || isDeathPacer(impactPl) || isLeftArmStyle(impactPl)) ? 4 : 0;
@@ -1269,7 +1262,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
     impactUsageNote = impRescuesOvers
       ? `2nd-Innings Bowling Sub (${impactPl.name}) completed the 20-over attack & fielded cleanly`
       : impPtBat
-      ? `2nd-Innings Bowling Sub (${impactPl.name}) added specialist overs + 50% lower-order bat depth`
+      ? `2nd-Innings Bowling Sub (${impactPl.name}) added specialist overs + 25% lower-order bat depth`
       : `2nd-Innings Bowling Sub (${impactPl.name}) added specialist overs & fielding depth`;
   } else {
     impactScoreRaw += Math.max(impBatSkill, impBestBowl) * 0.25 - 6;
@@ -1346,14 +1339,14 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       const chemList = chemEffectsFor(key);
       const forced = slots.filter((s) => s.battingPosition !== zoneName);
       const ptLowSet = new Set(zoneName === 'Lower Order' ? (batFit.ptLowUsedIds || []) : []);
-      const namesList = slots.map((s, i) => `${s.name} (${ratings[i] ?? 0}${ptLowSet.has(s.id) ? ', 50% PT bat' : s.battingPosition !== zoneName ? ', out-of-pos' : ''})`).join(', ');
+      const namesList = slots.map((s, i) => `${s.name} (${ratings[i] ?? 0}${ptLowSet.has(s.id) ? ', 25% PT bat' : s.battingPosition !== zoneName ? ', out-of-pos' : ''})`).join(', ');
       const rows = [
         { label: 'Top 3 Slotted Unit (40% / 32% / 28%)', value: `${basePts}`, detail: namesList || 'No qualified batters slotted' },
         { label: 'Tempo & Average (SR + AVG)', value: signedPts(srAdj), detail: `Unit Avg ${avgSR || '-'} SR, ${avgBatAvg || '-'} AVG` }
       ];
       if (zoneName === 'Lower Order' && batFit.ptLowDepthBonus > 0) {
         rows.push({
-          label: 'Part-Time Tail Batting Depth (50%)',
+          label: 'Part-Time Tail Batting Depth (25%)',
           value: signedPts(batFit.ptLowDepthBonus),
           detail: (batFit.ptBatDepthContributors || []).map((x) => `${x.name} (${x.stats?.runs || 0}R @ ${x.stats?.strikeRate || 0} SR)`).join(', ')
         });
@@ -1401,7 +1394,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
         ];
     if (bowlFit.ptPacers.length > 0 && bowlFit.pacePt.totalAdj !== 0) {
       paceRows.push({
-        label: 'Part-Time Pace Support (50% Effect)',
+        label: 'Part-Time Pace Support (25% Effect)',
         value: signedPts(bowlFit.pacePt.totalAdj),
         detail: bowlFit.pacePt.details.join('; ') || `${bowlFit.ptPacers.map((p) => p.name).join(', ')} (excluded from primary 5-bowler quota)`
       });
@@ -1417,7 +1410,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       paceRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(paceChem), detail: chemEffectsFor('paceBowling').join(', ') });
     }
     const paceNonQNote = bowlFit.ptPacers.length > 0
-      ? `${bowlFit.ptPacers.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} contributed as Part-Time Bowler(s) at 50% effect (excluded from primary 5-bowler quota). `
+      ? `${bowlFit.ptPacers.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} contributed as Part-Time Bowler(s) at 25% effect (excluded from primary 5-bowler quota). `
       : bowlFit.nonQualifyingPace.length > 0
       ? `${bowlFit.nonQualifyingPace.map((x) => `${x.name} (${x.ratings.paceBowling})`).join(', ')} did not meet pace bowler/part-timer thresholds. `
       : '';
@@ -1458,7 +1451,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
         ];
     if (bowlFit.ptSpinners.length > 0 && bowlFit.spinPt.totalAdj !== 0) {
       spinRows.push({
-        label: 'Part-Time Spin Support (50% Effect)',
+        label: 'Part-Time Spin Support (25% Effect)',
         value: signedPts(bowlFit.spinPt.totalAdj),
         detail: bowlFit.spinPt.details.join('; ') || `${bowlFit.ptSpinners.map((p) => p.name).join(', ')} (excluded from primary 5-bowler quota)`
       });
@@ -1467,7 +1460,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
       spinRows.push({ label: `Captain Chemistry (${captain.name})`, value: signedPts(spinChem), detail: chemEffectsFor('spinBowling').join(', ') });
     }
     const spinNonQNote = bowlFit.ptSpinners.length > 0
-      ? `${bowlFit.ptSpinners.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} contributed as Part-Time Bowler(s) at 50% effect (excluded from primary 5-bowler quota). `
+      ? `${bowlFit.ptSpinners.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} contributed as Part-Time Bowler(s) at 25% effect (excluded from primary 5-bowler quota). `
       : bowlFit.nonQualifyingSpin.length > 0
       ? `${bowlFit.nonQualifyingSpin.map((x) => `${x.name} (${x.ratings.spinBowling})`).join(', ')} did not meet spin bowler/part-timer thresholds. `
       : '';
