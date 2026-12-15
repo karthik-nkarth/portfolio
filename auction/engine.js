@@ -682,7 +682,8 @@ export function classifyPlayerCapabilities(player) {
   const countsAsBatter =
     player.role === 'Batsman' ||
     player.role === 'Wicketkeeper' ||
-    batRating >= 60;
+    batRating >= 60 ||
+    (player.role === 'All-Rounder' && lowRating >= 65);
 
   const minBowlSkill = player.role === 'All-Rounder' ? 60 : 65;
   const countsAsBowler = bestBowl >= minBowlSkill;
@@ -1774,7 +1775,7 @@ export function scoreSingleTeam(team, options = { includeBreakdowns: true }) {
 
 function compareSerializedSquadPlayers(a, b) {
   const rankOf = (p) => {
-    if (!p || (p.displayRole || p.role) === 'Bowler') return 4;
+    if (!p || ((p.displayRole || p.role) === 'Bowler' && !p.isPartTimeBatter)) return 4;
     if (p.battingPosition === 'Top Order') return 1;
     if (p.battingPosition === 'Middle Order') return 2;
     return 3;

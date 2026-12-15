@@ -179,7 +179,7 @@ const SQUAD_ORDER_GROUPS = [
 
 function getSquadOrderKey(player) {
   if (!player) return 'mid';
-  if ((player.displayRole || player.role) === 'Bowler') return 'bowl';
+  if ((player.displayRole || player.role) === 'Bowler' && !player.isPartTimeBatter) return 'bowl';
   if (player.battingPosition === 'Top Order') return 'open';
   if (player.battingPosition === 'Middle Order') return 'mid';
   return 'low';
