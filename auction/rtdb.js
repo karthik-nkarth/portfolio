@@ -42,9 +42,12 @@ export function createRtdbClient({ databaseURL, getAccessToken, fetchImpl = glob
 
   async function getWithEtag(path) {
     const token = await resolveToken();
-    const res = await fetchImpl(buildUrl(path, { auth: token }), {
+    const res = await fetchImpl(buildUrl(path), {
       method: 'GET',
-      headers: { 'X-Firebase-ETag': 'true' }
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Firebase-ETag': 'true'
+      }
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -59,11 +62,14 @@ export function createRtdbClient({ databaseURL, getAccessToken, fetchImpl = glob
 
   async function putWithEtag(path, value, ifMatch) {
     const token = await resolveToken();
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
     if (ifMatch !== undefined && ifMatch !== null) {
       headers['If-Match'] = String(ifMatch);
     }
-    const res = await fetchImpl(buildUrl(path, { auth: token }), {
+    const res = await fetchImpl(buildUrl(path), {
       method: 'PUT',
       headers,
       body: JSON.stringify(value)
@@ -85,9 +91,12 @@ export function createRtdbClient({ databaseURL, getAccessToken, fetchImpl = glob
 
   async function set(path, value) {
     const token = await resolveToken();
-    const res = await fetchImpl(buildUrl(path, { auth: token }), {
+    const res = await fetchImpl(buildUrl(path), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify(value)
     });
     if (!res.ok) {
@@ -101,8 +110,9 @@ export function createRtdbClient({ databaseURL, getAccessToken, fetchImpl = glob
 
   async function remove(path) {
     const token = await resolveToken();
-    const res = await fetchImpl(buildUrl(path, { auth: token }), {
-      method: 'DELETE'
+    const res = await fetchImpl(buildUrl(path), {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok && res.status !== 404) {
       const errText = await res.text().catch(() => '');
@@ -116,13 +126,15 @@ export function createRtdbClient({ databaseURL, getAccessToken, fetchImpl = glob
   async function queryExpiredKeys(folder, nowMs, limit = 20) {
     const token = await resolveToken();
     const params = new URLSearchParams({
-      auth: token,
       orderBy: '"expiresAt"',
       endAt: String(nowMs),
       limitToFirst: String(limit)
     });
     const cleanPath = String(folder || '').replace(/^\/+/, '').replace(/\/+$/, '');
-    const res = await fetchImpl(`${baseUrl}/${cleanPath}.json?${params.toString()}`, { method: 'GET' });
+    const res = await fetchImpl(`${baseUrl}/${cleanPath}.json?${params.toString()}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` }
+    });
     if (!res.ok) return [];
     const obj = await res.json().catch(() => null);
     if (!obj || typeof obj !== 'object') return [];
