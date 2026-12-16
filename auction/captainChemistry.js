@@ -249,6 +249,8 @@ const CAPTAIN_CHEMISTRY_MAP = {
     bhuvi: { delta: { paceBowling: 3 }, note: 'Experienced swing & death control under Patidar' },
     dk_p: { delta: { topOrderBatting: 2 }, note: 'Top-order stabilizer in RCB 2025-26 era under Patidar' },
     david_t: { delta: { lowerOrderBatting: 3 }, note: 'RCB death-overs six-hitter in 2025 title campaign under Patidar' },
+    yash_d: { delta: { paceBowling: 3 }, note: '2025 RCB title campaign death-overs left-arm quick under Patidar' },
+    suyash: { delta: { spinBowling: 3 }, note: '2025 RCB championship middle-overs leg-spinner under Patidar' },
     livingstone: { delta: { middleOrderBatting: -2 }, note: 'Inconsistent RCB middle-order bursts under Patidar' }
   },
   gambhir: {
@@ -305,7 +307,8 @@ const CAPTAIN_CHEMISTRY_MAP = {
     mishra: { delta: { spinBowling: 2 }, note: '2019-20 DC veteran leg-spinner under Shreyas Iyer' },
     nitish_r: { delta: { middleOrderBatting: 2 }, note: '2024 KKR title squad contributor under Shreyas Iyer' },
     shaw: { delta: { topOrderBatting: 3 }, note: '2018-20 DC Finalist explosive powerplay opener under Shreyas Iyer' },
-    cummins: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2022 KKR 14-ball fifty & strike spells under Shreyas Iyer' }
+    cummins: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2022 KKR 14-ball fifty & strike spells under Shreyas Iyer' },
+    sharma_i: { delta: { paceBowling: 3 }, note: '2019-20 DC Finalist new-ball Indian pacer under Shreyas Iyer' }
   },
   cummins: {
     head: { delta: { topOrderBatting: 4 }, note: 'Ultra-aggressive Travhishek assault under fellow Aussie Cummins' },
@@ -354,6 +357,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     shakib: { delta: { spinBowling: 2, middleOrderBatting: 2 }, note: '2019 SRH all-round contributor alongside Warner' },
     abhishek_p: { delta: { topOrderBatting: 2 }, note: '2023-24 DC fearless young keeper-opener under Warner' },
     head: { delta: { topOrderBatting: 2 }, note: 'Australia white-ball aggressive opening partner alongside Warner' },
+    sharma_i: { delta: { paceBowling: 2 }, note: '2015 SRH & 2023 DC veteran seam pacer alongside Warner' },
     pandey: { delta: { middleOrderBatting: -3 }, note: 'Costly SRH chase slowdowns under Warner' },
     williamson: { delta: { middleOrderBatting: -2 }, note: '2021 SRH leadership transition disruption' }
   },
@@ -434,6 +438,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     abhishek: { delta: { topOrderBatting: 3 }, note: '2024 Zimbabwe 46-ball T20I century opening with Gill' },
     rinku: { delta: { lowerOrderBatting: 2 }, note: '2024 Zimbabwe T20I tour finisher under Gill' },
     parag: { delta: { middleOrderBatting: 2 }, note: '2024 Zimbabwe T20I debut under Gill' },
+    sharma_i: { delta: { paceBowling: 2 }, note: '2025 GT experienced Indian new-ball pacer under Gill' },
     williamson: { delta: { topOrderBatting: -2 }, note: 'Slow powerplay fit alongside Gill' },
     saha: { delta: { topOrderBatting: -2 }, note: 'Late-career powerplay dip' }
   },
@@ -477,6 +482,7 @@ const CAPTAIN_CHEMISTRY_MAP = {
     khan_m: { delta: { paceBowling: 2 }, note: '2025 LSG left-arm pace unit under Pant' },
     badoni: { delta: { middleOrderBatting: 2 }, note: '2025 LSG finisher under captain Pant' },
     bhuvi: { delta: { paceBowling: 3 }, note: '2022 SA T20I series POTM under captain Pant' },
+    sharma_i: { delta: { paceBowling: 2 }, note: '2021-24 DC new-ball Indian pace leader under Pant' },
     shaw: { delta: { topOrderBatting: -4 }, note: 'Opening form collapse & drop under Pant' },
     warner: { delta: { topOrderBatting: -3 }, note: '2024 DC late powerplay struggle' }
   },
@@ -651,7 +657,8 @@ const CAPTAIN_CHEMISTRY_MAP = {
     pietersen: { delta: { middleOrderBatting: 2 }, note: '2009-10 RCB Final/Semifinal charge under Kumble' },
     praveen: { delta: { paceBowling: 3 }, note: '2009-10 RCB new-ball swing spearhead under Kumble' },
     rp_singh: { delta: { paceBowling: 2 }, note: '2007-08 India Test tour swing pacer under Kumble' },
-    sreesanth: { delta: { paceBowling: 2 }, note: '2007-08 India Test seam attacker under Kumble' }
+    sreesanth: { delta: { paceBowling: 2 }, note: '2007-08 India Test seam attacker under Kumble' },
+    sharma_i: { delta: { paceBowling: 3 }, note: '2008 Australia Test breakthrough spell under Kumble' }
   },
   sachin: {
     malinga: { delta: { paceBowling: 4 }, note: 'Peak yorker devastation under Sachin' },
@@ -949,6 +956,13 @@ const CAPTAIN_CHEMISTRY_MAP = {
 
 const ERA_ORDER = { Legend: 0, 'Golden Era': 1, 'Modern Star': 2 };
 
+// Only Indian captains who genuinely captained India internationally qualify for the broad India-overlap fallback;
+// franchise-only captains (e.g. Patidar, Samson, Iyer, Karthik, Ashwin) match strictly via their real squad rules.
+const INDIA_NATIONAL_CAPTAINS = new Set([
+  'dhoni', 'rohit', 'kohli', 'sky', 'bumrah', 'hardik', 'klrahul', 'pant', 'gill',
+  'raina', 'gambhir', 'sehwag', 'kumble', 'ganguly', 'sachin', 'rahane', 'dhawan', 'gaikwad'
+]);
+
 function areErasCompatible(eraA, eraB) {
   if (!eraA || !eraB) return true;
   if (eraA === eraB) return true;
@@ -1002,12 +1016,12 @@ export function evaluateCaptainChemistry(captain, squad = []) {
           note: `${captain.country} international teammates under ${captain.name}`
         };
       } else if (
-        (captain.ratings?.captaincy || 0) >= 78 &&
-        ((pl.ratings?.overall || 0) >= 81 || (pl.stats?.matches || 0) >= 45)
+        INDIA_NATIONAL_CAPTAINS.has(capId) &&
+        ((pl.ratings?.overall || 0) >= 82 || (pl.stats?.matches || 0) >= 80)
       ) {
         entry = {
           delta: getPerformanceScaledDelta(pl, captain, true),
-          note: `India / IPL era overlap under ${captain.name}`
+          note: `India international era overlap under ${captain.name}`
         };
       }
     }
