@@ -74,58 +74,20 @@ function syncTeamClientVersion(room, teamId, reportedVer) {
 }
 
 function reconcileVersionPause(room) {
-  const outdated = getOutdatedActiveTeams(room);
-  const outdatedIds = outdated.map((t) => t.id);
-  const outdatedNames = outdated.map((t) => t.name);
-  const inPausablePhase = AUTO_PAUSE_PHASES.has(room.phase);
-  const now = Date.now();
-  let changed = false;
-
-  if (inPausablePhase && outdated.length > 0) {
-    if (!room.paused) {
-      freezeRoomTimers(room, now, 'VERSION_UPDATE', 'Game Update', {
-        requiredVersion: AUCTION_APP_VERSION,
-        outdatedTeamIds: outdatedIds,
-        outdatedNames
-      });
-      changed = true;
-    } else if (room.pauseInfo?.reason === 'VERSION_UPDATE') {
-      const prevKey = (room.pauseInfo.outdatedTeamIds || []).join(',');
-      const nextKey = outdatedIds.join(',');
-      if (prevKey !== nextKey || room.pauseInfo.requiredVersion !== AUCTION_APP_VERSION) {
-        room.pauseInfo.outdatedTeamIds = outdatedIds;
-        room.pauseInfo.outdatedNames = outdatedNames;
-        room.pauseInfo.requiredVersion = AUCTION_APP_VERSION;
-        changed = true;
-      }
-    }
-  } else if (room.paused && room.pauseInfo?.reason === 'VERSION_UPDATE') {
-    if (inPausablePhase) {
-      restoreRoomTimers(room, now);
+  if (room?.paused && room.pauseInfo?.reason === 'VERSION_UPDATE') {
+    if (AUTO_PAUSE_PHASES.has(room.phase)) {
+      restoreRoomTimers(room, Date.now());
     } else {
       room.pauseInfo = null;
       room.paused = false;
     }
-    changed = true;
-  }
-  return changed;
-}
-
-function needsVersionSyncCheck(room, teamId, reportedVer) {
-  if (reportedVer && teamId && teamId !== 'SPECTATOR') {
-    const viewer = (room?.teams || []).find((t) => t.id === teamId);
-    if (viewer && !viewer.quit && viewer.clientVersion !== reportedVer) return true;
-  }
-  const outdated = getOutdatedActiveTeams(room);
-  const inPausable = AUTO_PAUSE_PHASES.has(room?.phase);
-  if (inPausable && outdated.length > 0 && !room.paused) return true;
-  if (room?.paused && room.pauseInfo?.reason === 'VERSION_UPDATE') {
-    if (!inPausable || outdated.length === 0) return true;
-    const prevKey = (room.pauseInfo.outdatedTeamIds || []).join(',');
-    const nextKey = outdated.map((t) => t.id).join(',');
-    if (prevKey !== nextKey || room.pauseInfo.requiredVersion !== AUCTION_APP_VERSION) return true;
+    return true;
   }
   return false;
+}
+
+function needsVersionSyncCheck(room) {
+  return Boolean(room?.paused && room.pauseInfo?.reason === 'VERSION_UPDATE');
 }
 
 function getPausedErrorMessage(room) {
@@ -1869,7 +1831,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
       teamUpdates: room.teams.map((t) => ({
         id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit),
         clientVersion: t.clientVersion || null,
-        isOutdated: Boolean(!t.quit && t.clientVersion && t.clientVersion !== AUCTION_APP_VERSION),
+        isOutdated: false,
         purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
         squadCount: t.squad?.length || 0, overseasCount: t.overseasCount,
         roles: t.roles, currentLotBid: t.currentLotBid, currentLotStep: t.currentLotStep || null,
@@ -1960,7 +1922,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
     teams: room.teams.map((t) => ({
       id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit), theme: t.theme,
       clientVersion: t.clientVersion || null,
-      isOutdated: Boolean(!t.quit && t.clientVersion && t.clientVersion !== AUCTION_APP_VERSION),
+      isOutdated: false,
       purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
       squadCount: t.squad?.length || 0, overseasCount: t.overseasCount,
       squad: (t.squad || [])
@@ -2692,10 +2654,6 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       if (cleanClientVer) syncTeamClientVersion(room, sender.id, cleanClientVer);
       if (room.phase !== 'LOBBY') return { error: 'Game has already started.' };
       if (room.teams.length < MIN_PLAYERS) return { error: `At least ${MIN_PLAYERS} teams are required to start.` };
-      const outdated = getOutdatedActiveTeams(room);
-      if (outdated.length > 0) {
-        return { error: `Waiting for ${outdated.map((t) => t.name).join(', ')} to refresh to ${AUCTION_APP_VERSION} before starting.` };
-      }
 
       const sampled = buildGameAuctionPool(getLotSizeForTeamCount(room.teams.length));
       room.poolIds = sampled.map((p) => p.id);
@@ -2970,11 +2928,6 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         if (room.paused) return { noBump: true };
         freezeRoomTimers(room, now, 'HOST', sender.name);
       } else {
-        const outdated = getOutdatedActiveTeams(room);
-        if (outdated.length > 0) {
-          reconcileVersionPause(room);
-          return { error: `Waiting for ${outdated.map((t) => t.name).join(', ')} to refresh to ${AUCTION_APP_VERSION} before resuming.` };
-        }
         if (!room.paused) return { noBump: true };
         restoreRoomTimers(room, now);
       }

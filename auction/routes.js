@@ -111,8 +111,9 @@ export function createAuctionRouter(getRtdb = () => null) {
     const player = PLAYER_MAP.get(req.params.id);
     if (!player) return res.status(404).json({ ok: false, error: 'Player card not found' });
     const card = getCachedMasterCard(player);
+    res.setHeader('X-Auction-Version', AUCTION_APP_VERSION);
     res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
-    res.json({ ok: true, card });
+    res.json({ ok: true, appVersion: AUCTION_APP_VERSION, card });
   });
 
   router.get('/player-image/:id', (req, res) => {
@@ -288,14 +289,16 @@ export function createAuctionRouter(getRtdb = () => null) {
     try {
       const result = await service.placeBid(req.body || {});
       if (result.error) {
-        return res.status(result.status || 400).json({
+        const httpStatus = result.status === 403 || result.status === 503 ? result.status : 200;
+        return res.status(httpStatus).json({
           ok: false,
+          appVersion: AUCTION_APP_VERSION,
           error: result.error,
           concurrentReject: Boolean(result.concurrentReject),
           state: result.latestRoom ? serializeRoom(result.latestRoom, req.body?.teamId) : undefined
         });
       }
-      res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
+      res.json({ ok: true, appVersion: AUCTION_APP_VERSION, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to place bid.' });
     }

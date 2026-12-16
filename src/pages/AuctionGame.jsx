@@ -432,7 +432,7 @@ function AuctionCountdownBar({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem', marginBottom: 5 }}>
         <span className="ag-muted">
           {paused
-            ? (pauseReason === 'VERSION_UPDATE' ? '⏸ Paused - Update Sync' : '⏸ Paused by host')
+            ? '⏸ Paused by host'
             : stagingNext
             ? 'Opening next lot...'
             : isSyncingBid
@@ -474,7 +474,7 @@ function RoleCountdownPill({ roleDeadline, paused, pauseReason = 'HOST', frozenR
   if (paused) {
     return (
       <div className="ag-role-timer">
-        <span>{pauseReason === 'VERSION_UPDATE' ? '⏸ Updating' : '⏸ Paused'}</span>
+        <span>⏸ Paused</span>
         <strong>{frozenRoleMs != null ? formatClock(frozenRoleMs) : '--:--'}</strong>
       </div>
     );
@@ -523,7 +523,7 @@ function PreStartCountdownPill({ startingDeadline, readyCount, totalCount, pause
   if (paused) {
     return (
       <div className="ag-prestart-clock is-waiting">
-        <span>{pauseReason === 'VERSION_UPDATE' ? '⏸ Game paused - waiting for players to update' : '⏸ Game paused by host'}</span>
+        <span>⏸ Game paused by host</span>
         {frozenStartMs != null && <strong>{Math.max(1, Math.ceil(frozenStartMs / 1000))}s frozen</strong>}
       </div>
     );
@@ -560,58 +560,6 @@ function AvatarIcon({ color, isHost, label }) {
           )}
         </svg>
       )}
-    </div>
-  );
-}
-
-function UpdateNoticeOverlay({ availableUpdate, updateDismissed, isVersionPause = false, outdatedNames = [], onDismiss }) {
-  if (!availableUpdate) return null;
-  if (updateDismissed) {
-    return (
-      <button
-        type="button"
-        className="ag-update-fab"
-        onClick={() => window.location.reload()}
-        title="Refresh page to load the latest update"
-      >
-        🔄 Update ({availableUpdate}) • Refresh
-      </button>
-    );
-  }
-  return (
-    <div className="ag-modal-bg ag-update-modal-bg" onClick={onDismiss}>
-      <div className="ag-card ag-update-modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-live="polite">
-        <div className="ag-tag ag-tag-gold" style={{ marginBottom: 8 }}>NEW UPDATE ({availableUpdate})</div>
-        <h3 style={{ margin: '0 0 8px' }}>New Version Available</h3>
-        <p className="ag-muted" style={{ marginBottom: 16 }}>
-          There is a new version updated: please refresh the page to get the latest fixes and ratings (your active seat stays saved).
-        </p>
-        {isVersionPause && (
-          <div
-            style={{
-              marginBottom: 14,
-              padding: '8px 12px',
-              borderRadius: 10,
-              background: 'rgba(245, 158, 11, 0.14)',
-              border: '1px solid rgba(251, 191, 36, 0.45)',
-              color: '#fde68a',
-              fontSize: '0.82rem',
-              fontWeight: 700
-            }}
-          >
-            ⏸ Game is paused for everyone until outdated players refresh
-            {outdatedNames.length > 0 ? `: ${outdatedNames.join(', ')}` : '.'}
-          </div>
-        )}
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="ag-btn ag-btn-gold" style={{ flex: 1 }} onClick={() => window.location.reload()}>
-            ↻ Refresh Page
-          </button>
-          <button type="button" className="ag-btn ag-btn-cyan-outline" onClick={onDismiss}>
-            Later
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -750,8 +698,7 @@ function AuctionGameInner() {
   const [optimisticBid, setOptimisticBid] = useState(null);
   const [bidLockInfo, setBidLockInfo] = useState(null);
   const [missedHammerToast, setMissedHammerToast] = useState(null);
-  const [availableUpdate, setAvailableUpdate] = useState(null);
-  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [liveAppVersion, setLiveAppVersion] = useState(APP_VERSION);
   const [liveStatsMap, setLiveStatsMap] = useState({});
   const [cardImgMap, setCardImgMap] = useState({});
   const [rolesDraft, setRolesDraft] = useState({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
@@ -760,6 +707,9 @@ function AuctionGameInner() {
   const confettiRef = useRef(null);
   const confettiRafRef = useRef(null);
   const isDesktopArena = useIsDesktopArena();
+  const liveVersionRef = useRef(APP_VERSION);
+  const pendingVersionRef = useRef(null);
+  const lastVerCheckLotRef = useRef(0);
 
   useEffect(() => {
     const prevTitle = document.title;
@@ -1058,9 +1008,29 @@ function AuctionGameInner() {
     }, 1560);
   }
 
-  function checkServerAppVersion(ver) {
-    if (ver && ver !== APP_VERSION) {
-      setAvailableUpdate((prev) => (prev === ver ? prev : ver));
+  function checkServerAppVersion(ver, applyImmediately = false) {
+    if (!ver) return;
+    if (!stateRef.current && ver !== APP_VERSION) {
+      try {
+        if (sessionStorage.getItem('ag_auto_reload_ver') !== ver) {
+          sessionStorage.setItem('ag_auto_reload_ver', ver);
+          window.location.reload();
+          return;
+        }
+      } catch {}
+    }
+    if (ver === liveVersionRef.current) {
+      if (pendingVersionRef.current === ver) pendingVersionRef.current = null;
+      return;
+    }
+    const curPhase = stateRef.current?.phase;
+    const canActivateNow = applyImmediately || !curPhase || ['LOBBY', 'ROLE_SELECTION', 'ANALYZED'].includes(curPhase);
+    if (canActivateNow) {
+      pendingVersionRef.current = null;
+      liveVersionRef.current = ver;
+      setLiveAppVersion(ver);
+    } else {
+      pendingVersionRef.current = ver;
     }
   }
 
@@ -1071,7 +1041,7 @@ function AuctionGameInner() {
       payload.secretToken = teamSecretRef.current;
     }
     if (payload.clientVersion === undefined) {
-      payload.clientVersion = APP_VERSION;
+      payload.clientVersion = liveVersionRef.current;
     }
     const res = await fetch(`/api/auction${path}`, {
       method: 'POST',
@@ -1108,10 +1078,11 @@ function AuctionGameInner() {
     } catch {}
   }
 
-  async function prefetchCardToRam(playerId) {
+  async function prefetchCardToRam(playerId, forceNewVer = false) {
     if (!playerId) return null;
+    const targetVer = pendingVersionRef.current || liveVersionRef.current;
     const cached = cardStashRef.current.get(playerId);
-    if (cached) {
+    if (cached && !forceNewVer) {
       if (cached.__failedAt) {
         if (Date.now() - cached.__failedAt < 60000) return null;
       } else {
@@ -1121,12 +1092,16 @@ function AuctionGameInner() {
     if (cardFetchInFlightRef.current.has(playerId)) return null;
     cardFetchInFlightRef.current.add(playerId);
     try {
-      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=9`);
+      const verQs = targetVer !== APP_VERSION ? `&ver=${encodeURIComponent(targetVer)}` : '';
+      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=9${verQs}`);
+      const hdrVer = res.headers.get('X-Auction-Version');
+      if (hdrVer) checkServerAppVersion(hdrVer);
       if (!res.ok) {
         cardStashRef.current.set(playerId, { __failedAt: Date.now() });
         return null;
       }
       const data = await res.json().catch(() => null);
+      if (data?.appVersion) checkServerAppVersion(data.appVersion);
       if (data?.ok && data.card) {
         cardStashRef.current.set(playerId, data.card);
         if (data.card.stats) {
@@ -1193,6 +1168,13 @@ function AuctionGameInner() {
     const playerSwitched = Boolean(nextPlayerId && nextPlayerId !== prevPlayerId);
     const phaseSwitched = Boolean(next.phase && next.phase !== prevState?.phase);
     const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== prevState?.lotNumber);
+
+    if ((lotSwitched || playerSwitched || phaseSwitched) && pendingVersionRef.current) {
+      const nextVer = pendingVersionRef.current;
+      pendingVersionRef.current = null;
+      liveVersionRef.current = nextVer;
+      setLiveAppVersion(nextVer);
+    }
 
     versionRef.current = Math.max(versionRef.current, next.version || 0);
 
@@ -1483,7 +1465,7 @@ function AuctionGameInner() {
     const abortT = setTimeout(() => controller.abort(), 5000);
     try {
       const res = await fetch(
-        `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}&cv=${encodeURIComponent(APP_VERSION)}${deltaQs}${forceFresh ? `&fresh=1&_t=${t0}` : ''}`,
+        `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}&cv=${encodeURIComponent(liveVersionRef.current)}${deltaQs}${forceFresh ? `&fresh=1&_t=${t0}` : ''}`,
         { cache: 'no-store', signal: controller.signal }
       );
       clearTimeout(abortT);
@@ -1526,7 +1508,7 @@ function AuctionGameInner() {
     if (!isLocalNode || !roomId || !teamId || state?.phase === 'ANALYZED' || typeof EventSource === 'undefined') return;
     let alive = true;
     let receivedFirst = false;
-    const es = new EventSource(`/api/auction/stream?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&cv=${encodeURIComponent(APP_VERSION)}`);
+    const es = new EventSource(`/api/auction/stream?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&cv=${encodeURIComponent(liveVersionRef.current)}`);
     const startupTimeout = setTimeout(() => {
       if (alive && !receivedFirst) {
         es.close();
@@ -1615,7 +1597,7 @@ function AuctionGameInner() {
           const patchBidMap = pulse.cb && typeof pulse.cb === 'object' ? pulse.cb : {};
           const rawDelta = {
             delta: true,
-            appVersion: APP_VERSION,
+            appVersion: liveVersionRef.current,
             version: pulse.v,
             roomId: cur.roomId,
             phase: pulse.p,
@@ -1744,7 +1726,7 @@ function AuctionGameInner() {
       const abortT = setTimeout(() => controller.abort(), 5000);
       try {
         const res = await fetch(
-          `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}&cv=${encodeURIComponent(APP_VERSION)}${deltaQs}${isFreshReq ? `&fresh=1&_t=${t0}` : ''}`,
+          `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}&cv=${encodeURIComponent(liveVersionRef.current)}${deltaQs}${isFreshReq ? `&fresh=1&_t=${t0}` : ''}`,
           { cache: 'no-store', signal: controller.signal }
         );
         clearTimeout(abortT);
@@ -1781,6 +1763,7 @@ function AuctionGameInner() {
         initialSyncDoneRef.current = true;
         setReconnecting(false);
         setQuotaPaused(false);
+        checkServerAppVersion(data?.appVersion || data?.state?.appVersion);
         if (data.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
         if (!data.unchanged && data.state) {
           applyNewState(data.state, null, isFreshReq);
@@ -1848,6 +1831,21 @@ function AuctionGameInner() {
     const nextTwo = rawIds.slice(0, 2);
 
     (async () => {
+      // Quietly check for a newer server version right alongside preloading next cards (activates cleanly on next lot!)
+      if (state.lotNumber && lastVerCheckLotRef.current !== state.lotNumber) {
+        lastVerCheckLotRef.current = state.lotNumber;
+        fetch('/api/auction/version', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (!alive || !d?.appVersion) return;
+            const prevVer = pendingVersionRef.current || liveVersionRef.current;
+            checkServerAppVersion(d.appVersion, state.phase === 'PRE_START');
+            if (d.appVersion !== prevVer && nextTwo[0]) {
+              prefetchCardToRam(nextTwo[0], true);
+            }
+          })
+          .catch(() => {});
+      }
       if (curId && !cardImgMap[curId]) {
         await prefetchCardToRam(curId);
       }
@@ -2249,13 +2247,8 @@ function AuctionGameInner() {
           </section>
         </div>
         <div className="ag-bottom-left">
-          <span className="ag-version-pill">{APP_VERSION}</span>
+          <span className="ag-version-pill">{liveAppVersion}</span>
         </div>
-        <UpdateNoticeOverlay
-          availableUpdate={availableUpdate}
-          updateDismissed={updateDismissed}
-          onDismiss={() => setUpdateDismissed(true)}
-        />
       </div>
     );
   }
@@ -2281,11 +2274,6 @@ function AuctionGameInner() {
   const isSkipped = me?.skippedCurrent;
   const isPaused = Boolean(state.paused);
   const pauseReason = state.pauseInfo?.reason || 'HOST';
-  const isVersionPause = Boolean(isPaused && pauseReason === 'VERSION_UPDATE');
-  const outdatedTeams = (state.teams || []).filter((t) => !t.quit && t.isOutdated);
-  const outdatedNamesList = state.pauseInfo?.outdatedNames?.length
-    ? state.pauseInfo.outdatedNames
-    : outdatedTeams.map((t) => t.name);
   const canHostPause = Boolean(me?.isHost && ['AUCTION', 'LOT_RESULT', 'ROLE_SELECTION'].includes(state.phase));
   const cannotBid = isPaused || state.phase !== 'AUCTION' || !me?.eligibleForCurrent || isLeader || isSkipped || isSyncingBid || Boolean(bidLockInfo);
   const isRound2 = Number(state.round) >= 2;
@@ -2349,11 +2337,10 @@ function AuctionGameInner() {
               <button
                 type="button"
                 className={`ag-pause-pill ${isPaused ? 'is-paused' : ''}`}
-                disabled={isVersionPause}
                 onClick={handleTogglePause}
-                title={isVersionPause ? 'Waiting for outdated players to refresh' : isPaused ? 'Resume Auction' : 'Pause Auction for everyone'}
+                title={isPaused ? 'Resume Auction' : 'Pause Auction for everyone'}
               >
-                {isVersionPause ? '🔄 Updating' : isPaused ? '▶ Resume' : '⏸ Pause'}
+                {isPaused ? '▶ Resume' : '⏸ Pause'}
               </button>
             )}
             {pingMs !== null && (
@@ -2429,11 +2416,10 @@ function AuctionGameInner() {
             <button
               type="button"
               className={`ag-pause-pill ${isPaused ? 'is-paused' : ''}`}
-              disabled={isVersionPause}
               onClick={handleTogglePause}
-              title={isVersionPause ? 'Waiting for outdated players to refresh before resuming' : isPaused ? 'Resume Auction for all players' : 'Pause Auction for short break / emergency'}
+              title={isPaused ? 'Resume Auction for all players' : 'Pause Auction for short break / emergency'}
             >
-              {isVersionPause ? '🔄 Updating...' : isPaused ? '▶ Resume Game' : '⏸ Pause'}
+              {isPaused ? '▶ Resume Game' : '⏸ Pause'}
             </button>
           )}
           <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
@@ -2477,14 +2463,9 @@ function AuctionGameInner() {
                     <div>
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span>{t.name} {t.id === teamId ? '(You)' : ''}</span>
-                        {!t.quit && t.isOutdated && (
-                          <span className="ag-slot-outdated-pill" title="Using older game version - refresh needed">
-                            ⚠ Old version
-                          </span>
-                        )}
                       </div>
                       <div className="ag-muted-xs">
-                        {t.isHost ? 'Room Host' : 'Manager'} • {t.isOutdated ? 'Needs refresh' : 'Online'}
+                        {t.isHost ? 'Room Host' : 'Manager'} • Online
                       </div>
                     </div>
                   </div>
@@ -2492,25 +2473,12 @@ function AuctionGameInner() {
               })}
             </div>
 
-            {outdatedNamesList.length > 0 && (
-              <div className="ag-pause-banner" style={{ marginBottom: 14 }}>
-                <span>
-                  ⚠ <strong>Older version detected:</strong> {outdatedNamesList.join(', ')} - please refresh before starting so everyone plays on the same version.
-                </span>
-                {(availableUpdate || me?.isOutdated) && (
-                  <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={() => window.location.reload()}>
-                    ↻ Refresh Page
-                  </button>
-                )}
-              </div>
-            )}
-
             {me?.isHost ? (
               <>
                 <button
                   type="button"
                   className="ag-btn ag-btn-gold ag-btn-lg"
-                  disabled={state.teams.length < state.rules.minPlayers || outdatedNamesList.length > 0}
+                  disabled={state.teams.length < state.rules.minPlayers}
                   onClick={async () => {
                     const res = await apiPost('/start', { roomId, teamId });
                     if (res.ok) {
@@ -2561,25 +2529,12 @@ function AuctionGameInner() {
                 {activeList.map((t) => {
                   const isR = readySet.has(t.id);
                   return (
-                    <span key={t.id} className={`ag-pill ${t.isOutdated ? 'ag-pill-disq' : isR ? 'ag-pill-role' : 'ag-pill-era'}`}>
-                      {t.theme.badge}: {t.name} - {t.isOutdated ? '⚠ Old version (refresh needed)' : isR ? '✓ Inside & Ready' : '⏳ Loading...'}
+                    <span key={t.id} className={`ag-pill ${isR ? 'ag-pill-role' : 'ag-pill-era'}`}>
+                      {t.theme.badge}: {t.name} - {isR ? '✓ Inside & Ready' : '⏳ Loading...'}
                     </span>
                   );
                 })}
               </div>
-
-              {isVersionPause && (
-                <div className="ag-pause-banner" style={{ marginTop: 14, justifyContent: 'center' }}>
-                  <span>
-                    ⏸ <strong>Game Paused ({state.pauseInfo?.requiredVersion || state.appVersion})</strong> - waiting for {outdatedNamesList.join(', ') || 'players'} to refresh.
-                  </span>
-                  {(availableUpdate || me?.isOutdated) && (
-                    <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={() => window.location.reload()}>
-                      ↻ Refresh Page
-                    </button>
-                  )}
-                </div>
-              )}
 
               {me?.isHost && !activeStartDl && !isPaused && (
                 <button
@@ -2673,29 +2628,15 @@ function AuctionGameInner() {
                 {isPaused && (
                   <div className="ag-overlay ag-pause-overlay">
                     <div className="ag-pause-badge">
-                      {isVersionPause ? `🔄 PAUSED FOR GAME UPDATE (${state.pauseInfo?.requiredVersion || state.appVersion})` : '⏸ AUCTION PAUSED'}
+                      ⏸ AUCTION PAUSED
                     </div>
                     <h3 style={{ margin: '4px 0 2px', color: '#f8fafc' }}>
-                      {isVersionPause
-                        ? 'Waiting for Everyone to Update'
-                        : `Paused by Host (${state.pauseInfo?.byTeamName || 'Creator'})`}
+                      {`Paused by Host (${state.pauseInfo?.byTeamName || 'Creator'})`}
                     </h3>
                     <p className="ag-muted" style={{ maxWidth: 340, margin: '0 auto 10px' }}>
-                      {isVersionPause
-                        ? `All timers and bids are frozen while players on an older version refresh${outdatedNamesList.length > 0 ? `: ${outdatedNamesList.join(', ')}` : '.'} The game resumes automatically once everyone is updated.`
-                        : 'Short break / timeout active - all countdown timers and bids are frozen at the exact same second for every player.'}
+                      Short break / timeout active - all countdown timers and bids are frozen at the exact same second for every player.
                     </p>
-                    {isVersionPause ? (
-                      (availableUpdate || me?.isOutdated) ? (
-                        <button type="button" className="ag-btn ag-btn-gold ag-btn-lg" onClick={() => window.location.reload()}>
-                          ↻ Refresh Page Now
-                        </button>
-                      ) : (
-                        <div className="ag-muted-xs" style={{ color: '#fde68a', fontWeight: 700 }}>
-                          You are up to date - waiting for {outdatedNamesList.join(', ') || 'outdated player(s)'} to refresh...
-                        </div>
-                      )
-                    ) : me?.isHost ? (
+                    {me?.isHost ? (
                       <button type="button" className="ag-btn ag-btn-gold ag-btn-lg" onClick={handleTogglePause}>
                         ▶ Resume Auction
                       </button>
@@ -2998,17 +2939,9 @@ function AuctionGameInner() {
             {isPaused && (
               <div className="ag-pause-banner">
                 <span>
-                  {isVersionPause
-                    ? <>🔄 <strong>Game Paused for Update ({state.pauseInfo?.requiredVersion || state.appVersion})</strong> - waiting for <strong>{outdatedNamesList.join(', ') || 'players'}</strong> to refresh.</>
-                    : <>⏸ <strong>Game Paused by Host ({state.pauseInfo?.byTeamName || 'Creator'})</strong> - role timer is frozen.</>}
+                  ⏸ <strong>Game Paused by Host ({state.pauseInfo?.byTeamName || 'Creator'})</strong> - role timer is frozen.
                 </span>
-                {isVersionPause ? (
-                  (availableUpdate || me?.isOutdated) && (
-                    <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={() => window.location.reload()}>
-                      ↻ Refresh Page
-                    </button>
-                  )
-                ) : me?.isHost && (
+                {me?.isHost && (
                   <button type="button" className="ag-btn ag-btn-gold" style={{ padding: '6px 14px', fontSize: '0.78rem' }} onClick={handleTogglePause}>
                     ▶ Resume
                   </button>
@@ -3022,8 +2955,8 @@ function AuctionGameInner() {
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
               {state.teams.map((t) => (
-                <span key={t.id} className={`ag-pill ${t.isOutdated ? 'ag-pill-disq' : t.disqualified ? 'ag-pill-disq' : t.roles.confirmed ? 'ag-pill-role' : 'ag-pill-era'}`}>
-                  {t.theme.badge}: {t.quit ? 'QUIT' : t.isOutdated ? '⚠ Old ver' : t.disqualified ? 'DISQUALIFIED' : t.roles.confirmed ? (t.roles.autoAssigned ? '🎲 Auto-Random' : '✓ Locked') : 'Choosing...'}
+                <span key={t.id} className={`ag-pill ${t.disqualified ? 'ag-pill-disq' : t.roles.confirmed ? 'ag-pill-role' : 'ag-pill-era'}`}>
+                  {t.theme.badge}: {t.quit ? 'QUIT' : t.disqualified ? 'DISQUALIFIED' : t.roles.confirmed ? (t.roles.autoAssigned ? '🎲 Auto-Random' : '✓ Locked') : 'Choosing...'}
                 </span>
               ))}
             </div>
@@ -3432,17 +3365,9 @@ function AuctionGameInner() {
           <button type="button" className="ag-quit-fab" onClick={() => setShowQuitModal(true)}>
             ✕ Quit
           </button>
-          <span className="ag-version-pill">{APP_VERSION}</span>
+          <span className="ag-version-pill">{liveAppVersion}</span>
         </div>
       </div>
-
-      <UpdateNoticeOverlay
-        availableUpdate={availableUpdate}
-        updateDismissed={updateDismissed}
-        isVersionPause={isVersionPause}
-        outdatedNames={outdatedNamesList}
-        onDismiss={() => setUpdateDismissed(true)}
-      />
 
       {showQuitModal && (
         <div className="ag-modal-bg" onClick={() => setShowQuitModal(false)}>
