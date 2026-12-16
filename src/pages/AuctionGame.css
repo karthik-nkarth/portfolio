@@ -1058,6 +1058,29 @@
   animation: agPulseUrgent 0.75s ease-in-out infinite;
 }
 
+.ag-skip-confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ag-skip-cancel-btn {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.1;
+  border-radius: 9px;
+  background: rgba(51, 65, 85, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+.ag-skip-cancel-btn:hover {
+  background: rgba(71, 85, 105, 0.8);
+  border-color: rgba(203, 213, 225, 0.65);
+  color: #ffffff;
+}
+
 .ag-bid-meta-pills {
   display: inline-flex;
   align-items: center;

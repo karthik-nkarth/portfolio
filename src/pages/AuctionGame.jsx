@@ -2120,6 +2120,14 @@ function AuctionGameInner() {
     }
   }
 
+  function handleCancelSkip() {
+    setSkipArmed(false);
+    if (skipArmTimerRef.current) {
+      clearTimeout(skipArmTimerRef.current);
+      skipArmTimerRef.current = null;
+    }
+  }
+
   async function handleSkip() {
     if (!state?.currentPlayer || mutatingRef.current || state.phase !== 'AUCTION') return;
     const me = state.teams.find((t) => t.id === teamId);
@@ -2131,15 +2139,11 @@ function AuctionGameInner() {
       skipArmTimerRef.current = setTimeout(() => {
         setSkipArmed(false);
         skipArmTimerRef.current = null;
-      }, 2500);
+      }, 3500);
       return;
     }
 
-    setSkipArmed(false);
-    if (skipArmTimerRef.current) {
-      clearTimeout(skipArmTimerRef.current);
-      skipArmTimerRef.current = null;
-    }
+    handleCancelSkip();
 
     const skipPlayerId = state.currentPlayer.id;
     const actionId = `skip-${me.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -2861,14 +2865,36 @@ function AuctionGameInner() {
                           </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        className={`ag-btn ag-btn-danger-outline ag-skip-btn ${skipArmed ? 'is-armed' : ''}`}
-                        disabled={isPaused || state.phase !== 'AUCTION' || isLeader || isSkipped}
-                        onClick={handleSkip}
-                      >
-                        {skipArmed ? 'CONFIRM SKIP ❌' : 'SKIP'}
-                      </button>
+                      {skipArmed && !isPaused && state.phase === 'AUCTION' && !isLeader && !isSkipped ? (
+                        <div className="ag-skip-confirm-group">
+                          <button
+                            type="button"
+                            className="ag-btn ag-btn-danger-outline ag-skip-btn is-armed"
+                            onClick={handleSkip}
+                            title="Confirm skip for this lot"
+                          >
+                            CONFIRM
+                          </button>
+                          <button
+                            type="button"
+                            className="ag-btn ag-skip-cancel-btn"
+                            onClick={handleCancelSkip}
+                            title="Cancel skip"
+                            aria-label="Cancel skip"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ag-btn ag-btn-danger-outline ag-skip-btn"
+                          disabled={isPaused || state.phase !== 'AUCTION' || isLeader || isSkipped}
+                          onClick={handleSkip}
+                        >
+                          SKIP
+                        </button>
+                      )}
                     </div>
 
                     {bidErr && <div className="ag-error">{bidErr}</div>}
