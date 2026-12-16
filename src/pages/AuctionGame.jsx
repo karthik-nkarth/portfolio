@@ -1010,15 +1010,6 @@ function AuctionGameInner() {
 
   function checkServerAppVersion(ver, applyImmediately = false) {
     if (!ver) return;
-    if (!stateRef.current && ver !== APP_VERSION) {
-      try {
-        if (sessionStorage.getItem('ag_auto_reload_ver') !== ver) {
-          sessionStorage.setItem('ag_auto_reload_ver', ver);
-          window.location.reload();
-          return;
-        }
-      } catch {}
-    }
     if (ver === liveVersionRef.current) {
       if (pendingVersionRef.current === ver) pendingVersionRef.current = null;
       return;
@@ -1178,10 +1169,10 @@ function AuctionGameInner() {
 
     versionRef.current = Math.max(versionRef.current, next.version || 0);
 
-    // Anchor all deadlines from server remaining ms adjusted for elapsed hold time + half-RTT
+    // Anchor all deadlines from server remaining ms adjusted for elapsed hold time + bounded one-way transit
     const recvNow = Date.now();
     const holdElapsed = next._receivedAt ? Math.max(0, recvNow - next._receivedAt) : 0;
-    const oneWayComp = rttMsRef.current > 0 && rttMsRef.current < 2500 ? Math.round(rttMsRef.current * 0.45) : 0;
+    const oneWayComp = rttMsRef.current > 0 ? Math.min(250, Math.round(rttMsRef.current * 0.45)) : 0;
     const calcDeadline = (msLeft, absEndsAt) => {
       if (msLeft != null) return recvNow + Math.max(0, msLeft - holdElapsed - oneWayComp);
       if (absEndsAt) return absEndsAt - serverOffsetRef.current;
@@ -1293,8 +1284,20 @@ function AuctionGameInner() {
     const incomingVer = Number(next.version || 0);
     const knownVer = Number(versionRef.current || 0);
 
-    // Strictly reject older versions in the same room (prevents slow polls from rewinding Next Card -> Mallet)
+    // Strictly reject older versions or stale bid counts in the same room (prevents timer rewinds or Next Card -> Mallet rewinds)
     if (sameRoom && incomingVer > 0 && knownVer > 0 && incomingVer < knownVer) {
+      return;
+    }
+    const prevBidCnt = Number(prevState?.bidCount || 0);
+    const nextBidCnt = Number(next.bidCount || 0);
+    if (
+      sameRoom &&
+      !force &&
+      prevState?.phase === 'AUCTION' &&
+      next.phase === 'AUCTION' &&
+      Number(next.lotNumber || 0) === Number(prevState?.lotNumber || 0) &&
+      nextBidCnt < prevBidCnt
+    ) {
       return;
     }
 
@@ -1388,7 +1391,7 @@ function AuctionGameInner() {
     return () => clearTimeout(t);
   }, [showQuitModal]);
 
-  // Check for newly deployed version on mount, tab wake, and periodically when on landing screen
+  // Check for newly deployed version seamlessly on mount, tab wake, and periodically on Landing / Lobby
   useEffect(() => {
     let alive = true;
     const pingVersion = () => {
@@ -1404,13 +1407,13 @@ function AuctionGameInner() {
       if (document.visibilityState === 'visible') pingVersion();
     };
     document.addEventListener('visibilitychange', onVis);
-    const id = !state ? setInterval(pingVersion, 45000) : null;
+    const id = !state || state?.phase === 'LOBBY' ? setInterval(pingVersion, 20000) : null;
     return () => {
       alive = false;
       document.removeEventListener('visibilitychange', onVis);
       if (id) clearInterval(id);
     };
-  }, [Boolean(state)]);
+  }, [Boolean(state), state?.phase === 'LOBBY']);
 
   // Auto-quit finished results view strictly 15 minutes after results are shown & notify backend cleanup
   useEffect(() => {
@@ -1584,14 +1587,6 @@ function AuctionGameInner() {
           pulse.l === cur.lotNumber &&
           !teamCountChanged
         ) {
-          if (
-            pulse.hbi &&
-            pulse.hbi !== teamId &&
-            Number(pulse.bc || 0) > Number(cur.bidCount || 0)
-          ) {
-            const oppName = cur.teams?.find((t) => t.id === pulse.hbi)?.name || 'Another team';
-            triggerBidLock(`⛔ ${oppName} just bid ${formatINR(pulse.hb)}!`, 650, false);
-          }
           const patchSkipped = Array.isArray(pulse.sk) ? pulse.sk : [];
           const patchSkippedSet = new Set(patchSkipped);
           const patchBidMap = pulse.cb && typeof pulse.cb === 'object' ? pulse.cb : {};
@@ -1610,10 +1605,15 @@ function AuctionGameInner() {
             bidCount: Number(pulse.bc || 0),
             minIncrement: Number(pulse.mi || cur.minIncrement || 100),
             startingEndsAt: pulse.se ?? null,
+            startingMsLeft: pulse.sm ?? null,
             idleEndsAt: pulse.ie ?? null,
+            idleMsLeft: pulse.im ?? null,
             timerEndsAt: pulse.te ?? null,
+            timerMsLeft: pulse.tm ?? null,
             lotResultEndsAt: pulse.le ?? null,
+            lotResultMsLeft: pulse.lm ?? null,
             roleSelectionEndsAt: pulse.re ?? null,
+            roleSelectionMsLeft: pulse.rm ?? null,
             readyTeamIds: Array.isArray(pulse.rd) ? pulse.rd : [],
             skippedTeamIds: patchSkipped,
             bidHistory: Array.isArray(pulse.bh) ? pulse.bh : (cur.bidHistory || []),
@@ -1891,20 +1891,23 @@ function AuctionGameInner() {
       }
       const prevLeader = lastLeaderRef.current;
       const newLeader = state.highestBidderId || null;
-      const bidCountNow = state.bidHistory?.length || 0;
+      const bidCountNow = Number(state.bidCount || 0);
       if (bidCountNow > lastBidCountRef.current) {
         lastBidCountRef.current = bidCountNow;
         if (prevLeader === teamId && newLeader && newLeader !== teamId) {
           playOutbidAlert();
-          if (!bidLockTimerRef.current) {
-            triggerBidLock(`⛔ Outbid! ${state.highestBidderName || 'Opponent'} bid ${formatINR(state.highestBid)}`, 650, false);
-          }
         } else if (newLeader && newLeader !== teamId) {
           playTone(620, 0.08, 'triangle', 0.08);
           setTimeout(() => playTone(880, 0.09, 'triangle', 0.06), 55);
-          if (!bidLockTimerRef.current) {
-            triggerBidLock(`⛔ ${state.highestBidderName || 'Opponent'} bid ${formatINR(state.highestBid)}`, 600, false);
-          }
+        }
+        if (state.phase === 'AUCTION' && !state.paused && newLeader && newLeader !== teamId) {
+          triggerBidLock(
+            prevLeader === teamId
+              ? `⛔ Outbid! ${state.highestBidderName || 'Opponent'} bid ${formatINR(state.highestBid)} (1s wait)`
+              : `⏳ ${state.highestBidderName || 'Opponent'} bid ${formatINR(state.highestBid)} (1s wait)`,
+            1000,
+            false
+          );
         }
       }
       lastLeaderRef.current = newLeader;

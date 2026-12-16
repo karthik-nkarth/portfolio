@@ -2100,6 +2100,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
   const lastLivePulseSig = new Map();
 
   function buildLivePulsePayload(room) {
+    const now = Date.now();
     const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
     const curLotBids = {};
     for (const t of room.teams || []) {
@@ -2122,15 +2123,20 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       pz: Boolean(room.paused),
       pi: room.paused && room.pauseInfo ? room.pauseInfo : null,
       se: room.startingEndsAt || null,
+      sm: room.startingEndsAt ? Math.max(0, room.startingEndsAt - now) : null,
       ie: room.idleEndsAt || null,
+      im: room.idleEndsAt ? Math.max(0, room.idleEndsAt - now) : null,
       te: room.timerEndsAt || null,
+      tm: room.timerEndsAt ? Math.max(0, room.timerEndsAt - now) : null,
       le: room.lotResultEndsAt || null,
+      lm: room.lotResultEndsAt ? Math.max(0, room.lotResultEndsAt - now) : null,
       re: room.roleSelectionEndsAt || null,
+      rm: room.roleSelectionEndsAt ? Math.max(0, room.roleSelectionEndsAt - now) : null,
       rd: room.readyTeamIds || [],
       sk: room.skippedTeamIds || [],
-      bh: (room.bidHistory || []).slice(-8),
+      bh: (room.bidHistory || []).slice(0, 8),
       cb: curLotBids,
-      upd: Date.now()
+      upd: now
     };
   }
 
