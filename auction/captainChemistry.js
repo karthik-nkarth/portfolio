@@ -66,6 +66,19 @@ const CAPTAIN_CHEMISTRY_MAP = {
     tiwary_m: { delta: { middleOrderBatting: 2 }, note: '2017 RPSG Final middle-order contributor under Dhoni' },
     unadkat: { delta: { paceBowling: 3 }, note: '2017 RPSG 24-wicket hat-trick peak under Dhoni' },
     tripathi: { delta: { topOrderBatting: 2 }, note: '2017 RPSG Finalist 391-run opener breakout alongside Dhoni' },
+    hardik: { delta: { lowerOrderBatting: 2, paceBowling: 2 }, note: '2016-19 India fearless finisher & seam all-rounder backed by Dhoni' },
+    pant: { delta: { middleOrderBatting: 2 }, note: '2017-19 India white-ball transition alongside Dhoni' },
+    agarwal: { delta: { topOrderBatting: 2 }, note: 'Early India red-ball & IPL era overlap with Dhoni' },
+    chawla: { delta: { spinBowling: 2 }, note: '2007 WT20 & 2011 WC winning India squad leg-spinner under Dhoni' },
+    pathan_y: { delta: { middleOrderBatting: 2, lowerOrderBatting: 2 }, note: '2007 WT20 Final & 2011 WC winner under Dhoni' },
+    kumble: { delta: { spinBowling: 2 }, note: '2007-08 India Test series spin spearhead alongside Dhoni' },
+    pietersen: { delta: { middleOrderBatting: 2 }, note: '2016 RPSG batting burst alongside Dhoni' },
+    ngidi: { delta: { paceBowling: 3 }, note: '2018-21 CSK championship hard-length pacer under Dhoni' },
+    ojha_p: { delta: { spinBowling: 2 }, note: '2009-10 India Test/white-ball left-arm spinner under Dhoni' },
+    vinay: { delta: { paceBowling: 2 }, note: '2011-13 India white-ball squad pacer under Dhoni' },
+    chahar_r: { delta: { spinBowling: 2 }, note: '2017 RPSG IPL debut leg-spinner under Dhoni' },
+    dinda: { delta: { paceBowling: 2 }, note: '2017 RPSG seam bowler & India T20I spell under Dhoni' },
+    sai_k: { delta: { spinBowling: 2 }, note: '2020-21 CSK title squad net/standby spinner under Dhoni' },
     jadhav: { delta: { middleOrderBatting: -4, lowerOrderBatting: -3 }, note: '2020 CSK middle/death slowdown under Dhoni' },
     stokes: { delta: { middleOrderBatting: -3 }, note: 'Disrupted injury/form spell under Dhoni' },
     flintoff: { delta: { middleOrderBatting: -2, paceBowling: -2 }, note: 'Short 2009 struggle under Dhoni' },
@@ -117,6 +130,19 @@ const CAPTAIN_CHEMISTRY_MAP = {
     coult_nile: { delta: { paceBowling: 2 }, note: '2020 MI dominant title-winning squad quick under Rohit' },
     harshit: { delta: { paceBowling: 2 }, note: '2025 Champions Trophy winning India pacer under Rohit' },
     rinku: { delta: { lowerOrderBatting: 2 }, note: 'India T20I finisher under Rohit' },
+    dhoni: { delta: { middleOrderBatting: 2, wicketkeeping: 1 }, note: '2018 Asia Cup champion & senior tactical keeper under Rohit' },
+    zaheer: { delta: { paceBowling: 2 }, note: '2014 MI experienced left-arm spearhead under Rohit' },
+    raina: { delta: { middleOrderBatting: 2 }, note: '2018 Nidahas Trophy & England tour teammate under Rohit' },
+    gaikwad: { delta: { topOrderBatting: 2 }, note: 'India Test & bilateral white-ball squad opener under Rohit' },
+    samson: { delta: { topOrderBatting: 2 }, note: '2024 T20 WC champion squad & India white-ball keeper under Rohit' },
+    chawla: { delta: { spinBowling: 3 }, note: '2023 MI 22-wicket IPL revival & playoff spearhead under Rohit' },
+    sharma_k: { delta: { spinBowling: 2 }, note: '2017 MI title Final impact leg-spinner under Rohit' },
+    hussey: { delta: { topOrderBatting: 2 }, note: '2014 MI top-order comeback partnership under Rohit' },
+    jurel: { delta: { lowerOrderBatting: 2, wicketkeeping: 1 }, note: '2024 India Test series POTM debut under Rohit' },
+    jitesh: { delta: { lowerOrderBatting: 2 }, note: '2024 India T20I finisher call-up under Rohit' },
+    vinay: { delta: { paceBowling: 2 }, note: '2015 MI championship seam squad contributor under Rohit' },
+    parag: { delta: { middleOrderBatting: 2 }, note: '2024 India ODI debut in Sri Lanka under Rohit' },
+    naman_d: { delta: { lowerOrderBatting: 2 }, note: '2024 MI emerging all-round finisher under Rohit' },
     archer: { delta: { paceBowling: -4 }, note: 'Injury-hit 9.5+ econ MI spell under Rohit' },
     jordan: { delta: { paceBowling: -4 }, note: 'Expensive 2023 death-overs leak under Rohit' },
     finch: { delta: { topOrderBatting: -3 }, note: 'Brief 2015 MI opening drought under Rohit' },
@@ -156,6 +182,21 @@ const CAPTAIN_CHEMISTRY_MAP = {
     vinay: { delta: { paceBowling: 2 }, note: '2013 RCB 23-wicket season under Kohli' },
     morris: { delta: { paceBowling: 2 }, note: '2020 RCB economical death bowling under Kohli' },
     natarajan: { delta: { paceBowling: 2 }, note: '2020-21 Australia tour left-arm yorker debut under Kohli' },
+    dhoni: { delta: { middleOrderBatting: 3, wicketkeeping: 1 }, note: '2017-19 India ODI & WC tactical keeper-finisher under Kohli' },
+    patidar: { delta: { middleOrderBatting: 2 }, note: '2021 RCB IPL debut breakthrough backed by Kohli' },
+    raina: { delta: { middleOrderBatting: 2 }, note: '2014-18 India ODI & T20I middle-order core under Kohli' },
+    agarwal: { delta: { topOrderBatting: 3 }, note: '2018-21 India Test double-ton opener & early RCB teammate under Kohli' },
+    murali: { delta: { spinBowling: 3 }, note: '2012-14 RCB tight middle-overs off-spin spearhead under Kohli' },
+    head: { delta: { middleOrderBatting: 2 }, note: '2016-17 RCB debut power-hitter alongside Kohli' },
+    steyn: { delta: { paceBowling: 2 }, note: '2019-20 RCB late-career express bursts under Kohli' },
+    coult_nile: { delta: { paceBowling: 2 }, note: '2018-19 RCB squad & IPL strike quick under Kohli' },
+    morkel_a: { delta: { paceBowling: 2 }, note: '2014 RCB seam all-rounder under Kohli' },
+    shaw: { delta: { topOrderBatting: 2 }, note: '2018 India Test debut century under Kohli' },
+    kaul: { delta: { paceBowling: 2 }, note: '2008 U19 WC champion teammate & 2018 India debut under Kohli' },
+    sharma_k: { delta: { spinBowling: 2 }, note: '2014 Adelaide Test debut leg-spinner under Kohli' },
+    dinda: { delta: { paceBowling: 2 }, note: '2011 RCB seam squad bowler alongside Kohli' },
+    iqbal: { delta: { spinBowling: 2 }, note: '2014-17 RCB middle-overs left-arm spinner under Kohli' },
+    praveen: { delta: { paceBowling: 2 }, note: 'Early RCB swing bowling teammate alongside Kohli' },
     watson: { delta: { topOrderBatting: -3, paceBowling: -2 }, note: 'Costly 2016-17 RCB form slump under Kohli' },
     dube: { delta: { middleOrderBatting: -4 }, note: 'Low-SR pre-CSK spell under Kohli' },
     finch: { delta: { topOrderBatting: -3 }, note: '2020 RCB opening struggle under Kohli' },
@@ -193,7 +234,11 @@ const CAPTAIN_CHEMISTRY_MAP = {
     jaiswal: { delta: { topOrderBatting: 2 }, note: '2024 Perth BGT Test match-winner under Bumrah' },
     pant: { delta: { middleOrderBatting: 2 }, note: 'India Test overseas core alongside Bumrah' },
     nitish_k: { delta: { lowerOrderBatting: 2 }, note: '2024 BGT Perth debut grit under captain Bumrah' },
-    harshit: { delta: { paceBowling: 2 }, note: '2024 Perth Test debut spearhead alongside Bumrah' }
+    harshit: { delta: { paceBowling: 2 }, note: '2024 Perth Test debut spearhead alongside Bumrah' },
+    gill: { delta: { topOrderBatting: 2 }, note: 'India red-ball top-order core alongside Bumrah' },
+    klrahul: { delta: { topOrderBatting: 3 }, note: '2024 Perth Test match-winning 77 opening stand under Bumrah' },
+    axar: { delta: { spinBowling: 2, lowerOrderBatting: 2 }, note: 'India white-ball & Test teammate alongside Bumrah' },
+    ashwin: { delta: { spinBowling: 2 }, note: 'India Test spearhead alongside stand-in Bumrah' }
   },
   patidar: {
     kohli: { delta: { topOrderBatting: 4 }, note: 'Anchored back-to-back RCB title charges under Patidar' },
@@ -224,6 +269,13 @@ const CAPTAIN_CHEMISTRY_MAP = {
     sehwag: { delta: { topOrderBatting: 3 }, note: 'Long-time Delhi & India opening partner alongside Gambhir' },
     mishra: { delta: { spinBowling: 2 }, note: 'Early DD & India white-ball spinner under Gambhir' },
     karthik: { delta: { middleOrderBatting: 2 }, note: '2010 Asia Cup & India white-ball teammate with Gambhir' },
+    sky: { delta: { middleOrderBatting: 3 }, note: '2014-17 KKR championship finisher role groomed under Gambhir' },
+    cummins: { delta: { paceBowling: 2 }, note: '2014 KKR title squad & early express bursts under Gambhir' },
+    tiwary_m: { delta: { middleOrderBatting: 3 }, note: '2012 KKR Final championship winning boundaries under Gambhir' },
+    vinay: { delta: { paceBowling: 2 }, note: '2014 KKR title seam squad contributor under Gambhir' },
+    coult_nile: { delta: { paceBowling: 3 }, note: '2017 KKR 15-wicket eliminator heroics under Gambhir' },
+    kohli: { delta: { topOrderBatting: 2 }, note: '2010-11 India ODI bilateral top-order core under Gambhir' },
+    shaw: { delta: { topOrderBatting: 2 }, note: '2018 DD 62-run IPL teenage debut under Gambhir' },
     ganguly: { delta: { topOrderBatting: -4 }, note: 'Leadership & batting-order friction around KKR transition' },
     gayle: { delta: { topOrderBatting: -3 }, note: 'Quiet early KKR spell before RCB explosion' },
     mccullum: { delta: { topOrderBatting: -3 }, note: 'Inconsistent KKR opening stint under Gambhir' }
@@ -251,7 +303,9 @@ const CAPTAIN_CHEMISTRY_MAP = {
     ashwin: { delta: { spinBowling: 2 }, note: '2020 DC Finalist experienced off-spinner under Shreyas Iyer' },
     axar: { delta: { spinBowling: 3 }, note: '2020 DC Finalist middle-overs choke under Shreyas Iyer' },
     mishra: { delta: { spinBowling: 2 }, note: '2019-20 DC veteran leg-spinner under Shreyas Iyer' },
-    nitish_r: { delta: { middleOrderBatting: 2 }, note: '2024 KKR title squad contributor under Shreyas Iyer' }
+    nitish_r: { delta: { middleOrderBatting: 2 }, note: '2024 KKR title squad contributor under Shreyas Iyer' },
+    shaw: { delta: { topOrderBatting: 3 }, note: '2018-20 DC Finalist explosive powerplay opener under Shreyas Iyer' },
+    cummins: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2022 KKR 14-ball fifty & strike spells under Shreyas Iyer' }
   },
   cummins: {
     head: { delta: { topOrderBatting: 4 }, note: 'Ultra-aggressive Travhishek assault under fellow Aussie Cummins' },
@@ -260,8 +314,9 @@ const CAPTAIN_CHEMISTRY_MAP = {
     natarajan: { delta: { paceBowling: 3 }, note: 'Death yorker resurgence in 2024 under Cummins' },
     bhuvi: { delta: { paceBowling: 3 }, note: 'Powerplay swing foil alongside Cummins' },
     harshal: { delta: { paceBowling: 2 }, note: 'SRH 2025-26 slower-ball death partner with Cummins' },
-    ishan: { delta: { topOrderBatting: 2 } },
     kishan: { delta: { middleOrderBatting: 3 }, note: 'Explosive 2025 SRH 106* arrival under Cummins' },
+    chahar_r: { delta: { spinBowling: 2 }, note: '2025 SRH middle-overs leg-spinner under Cummins' },
+    agarwal: { delta: { topOrderBatting: 2 }, note: '2024 SRH squad opener alongside Cummins' },
     starc: { delta: { paceBowling: 3 }, note: '2023 ODI WC winning Australia pace partner under Cummins' },
     hazlewood: { delta: { paceBowling: 3 }, note: '2023 ODI WC winning Australia seam partner under Cummins' },
     green: { delta: { middleOrderBatting: 2, paceBowling: 2 }, note: 'Australia all-format squad teammate under Cummins' },
@@ -276,7 +331,8 @@ const CAPTAIN_CHEMISTRY_MAP = {
     jadeja: { delta: { lowerOrderBatting: 3 }, note: 'Backed as fearless Rockstar finisher by Warne' },
     rahane: { delta: { topOrderBatting: 2 }, note: 'Backed into calm RR opener role around Warne' },
     munaf: { delta: { paceBowling: 3 }, note: '2008 RR title seam spearhead under Warne' },
-    unadkat: { delta: { paceBowling: 1 }, note: 'Early RR bowling squad learning under Warne' }
+    unadkat: { delta: { paceBowling: 1 }, note: 'Early RR bowling squad learning under Warne' },
+    gilchrist: { delta: { topOrderBatting: 2, wicketkeeping: 1 }, note: '1999 Australia ODI stand-in captaincy alongside Warne' }
   },
   warner: {
     bhuvi: { delta: { paceBowling: 4 }, note: 'Back-to-back Purple Caps leading SRH attack for Warner' },
@@ -288,13 +344,16 @@ const CAPTAIN_CHEMISTRY_MAP = {
     natarajan: { delta: { paceBowling: 3 }, note: '2020 SRH yorker breakthrough backed by Warner' },
     sandeep: { delta: { paceBowling: 3 }, note: '2018-20 SRH swing spearhead under Warner' },
     saha: { delta: { topOrderBatting: 2, wicketkeeping: 1 }, note: '2020 SRH playoff powerplay keeper-opener under Warner' },
-    yuvi: { delta: { middleOrderBatting: 2 } },
     yuvraj: { delta: { middleOrderBatting: 3 }, note: '2016 SRH championship middle-order power under Warner' },
-    henriques: { delta: { middleOrderBatting: 2 } },
     abhishek: { delta: { middleOrderBatting: 1 }, note: 'Early SRH batting development under Warner' },
     marsh_s: { delta: { topOrderBatting: 2 }, note: 'Australia left-handed opening pair teammate with Warner' },
     starc: { delta: { paceBowling: 3 }, note: '2015 & 2023 World Cup Australia spearhead alongside Warner' },
     hazlewood: { delta: { paceBowling: 2 }, note: 'Australia all-format title teammate alongside Warner' },
+    holder: { delta: { lowerOrderBatting: 2, paceBowling: 3 }, note: '2020 SRH playoff winning late-season surge under Warner' },
+    steyn: { delta: { paceBowling: 3 }, note: '2014-15 SRH fiery new-ball spearhead under Warner' },
+    shakib: { delta: { spinBowling: 2, middleOrderBatting: 2 }, note: '2019 SRH all-round contributor alongside Warner' },
+    abhishek_p: { delta: { topOrderBatting: 2 }, note: '2023-24 DC fearless young keeper-opener under Warner' },
+    head: { delta: { topOrderBatting: 2 }, note: 'Australia white-ball aggressive opening partner alongside Warner' },
     pandey: { delta: { middleOrderBatting: -3 }, note: 'Costly SRH chase slowdowns under Warner' },
     williamson: { delta: { middleOrderBatting: -2 }, note: '2021 SRH leadership transition disruption' }
   },
@@ -309,6 +368,10 @@ const CAPTAIN_CHEMISTRY_MAP = {
     conway: { delta: { topOrderBatting: 3 }, note: 'New Zealand international top-order anchor under Williamson' },
     mcclenaghan: { delta: { paceBowling: 2 }, note: 'New Zealand white-ball quick under Williamson' },
     pooran: { delta: { middleOrderBatting: 2 }, note: '2022 SRH 144 SR middle-order revival under Williamson' },
+    tripathi: { delta: { middleOrderBatting: 3 }, note: '2022 SRH 413-run 158 SR breakout under Williamson' },
+    holder: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2021 SRH wicket-taking seam all-rounder under Williamson' },
+    pathan_y: { delta: { middleOrderBatting: 2 }, note: '2018 SRH Finalist experienced finisher under Williamson' },
+    shashank: { delta: { lowerOrderBatting: 1 }, note: '2022 SRH debut cameo under Williamson' },
     pandey: { delta: { middleOrderBatting: -2 }, note: 'Slow strike-rate middle-order drag' }
   },
   samson: {
@@ -326,8 +389,11 @@ const CAPTAIN_CHEMISTRY_MAP = {
     prasidh: { delta: { paceBowling: 3 }, note: '2022 RR Finalist 19-wicket pace spearhead under Samson' },
     morris: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2021 RR wicket-taking & chase bursts under Samson' },
     mustafizur: { delta: { paceBowling: 2 }, note: '2021 RR death cutter bowler under Samson' },
-    padikkal: { delta: { middleOrderBatting: -2 }, note: 'Out-of-position #4 slump in RR' },
-    dk_p: { delta: { middleOrderBatting: -2 }, note: 'Slow RR middle-order transition stint' }
+    nitish_r: { delta: { middleOrderBatting: 2 }, note: '2025 RR experienced left-hander under Samson' },
+    shreyas_g: { delta: { spinBowling: 2 }, note: '2021 RR leg-spin teammate with Samson' },
+    holder: { delta: { paceBowling: 2 }, note: '2023 RR seam option under Samson' },
+    tye: { delta: { paceBowling: 2 }, note: '2020-21 RR slower-ball death option under Samson' },
+    dk_p: { delta: { middleOrderBatting: -2 }, note: 'Out-of-position #4 slump in RR' }
   },
   hardik: {
     gill: { delta: { topOrderBatting: 4 }, note: '890-run Orange Cap season under Hardik' },
@@ -345,6 +411,10 @@ const CAPTAIN_CHEMISTRY_MAP = {
     boult: { delta: { paceBowling: 3 }, note: '2025 MI Powerplay strike quick under Hardik' },
     deepak: { delta: { paceBowling: 2 }, note: '2025 MI swing bowling partner with Hardik' },
     sai_k: { delta: { spinBowling: 2 }, note: '2022 GT title-winning squad spinner under Hardik' },
+    kohli: { delta: { topOrderBatting: 2 }, note: 'India white-ball senior chase anchor alongside Hardik' },
+    samson: { delta: { middleOrderBatting: 2 }, note: '2022-23 India T20I squad keeper under Hardik' },
+    tripathi: { delta: { middleOrderBatting: 2 }, note: '2023 India T20I attacking #3 under Hardik' },
+    chawla: { delta: { spinBowling: 2 }, note: '2024 MI steady middle-overs leg-spinner under Hardik' },
     kishan: { delta: { topOrderBatting: -3 }, note: '2024 MI powerplay slump under Hardik' },
     david_t: { delta: { lowerOrderBatting: -3 }, note: 'Quiet 2024 MI finishing run under Hardik' },
     rohit: { delta: { topOrderBatting: -2 }, note: '2024 MI captaincy transition dip' }
@@ -360,6 +430,10 @@ const CAPTAIN_CHEMISTRY_MAP = {
     sai_k: { delta: { spinBowling: 3 }, note: '2025 GT leading domestic wicket spinner under Gill' },
     shahrukh: { delta: { lowerOrderBatting: 2 }, note: 'GT middle/death hitter backed under Gill' },
     sharma_m: { delta: { paceBowling: 2 }, note: '2024 GT death-bowling regular under Gill' },
+    jurel: { delta: { lowerOrderBatting: 2, wicketkeeping: 1 }, note: '2024 Zimbabwe T20I tour keeper under Gill' },
+    abhishek: { delta: { topOrderBatting: 3 }, note: '2024 Zimbabwe 46-ball T20I century opening with Gill' },
+    rinku: { delta: { lowerOrderBatting: 2 }, note: '2024 Zimbabwe T20I tour finisher under Gill' },
+    parag: { delta: { middleOrderBatting: 2 }, note: '2024 Zimbabwe T20I debut under Gill' },
     williamson: { delta: { topOrderBatting: -2 }, note: 'Slow powerplay fit alongside Gill' },
     saha: { delta: { topOrderBatting: -2 }, note: 'Late-career powerplay dip' }
   },
@@ -379,6 +453,12 @@ const CAPTAIN_CHEMISTRY_MAP = {
     stoinis: { delta: { middleOrderBatting: 3 }, note: 'Match-winning LSG chase knocks under Rahul' },
     shahrukh: { delta: { lowerOrderBatting: 2 }, note: '2021 PBKS death-overs power hitting under KL Rahul' },
     ashutosh: { delta: { lowerOrderBatting: 2 }, note: '2025 DC clutch finishing partnership alongside KL Rahul' },
+    kohli: { delta: { topOrderBatting: 2 }, note: '2022 SA ODI tour senior anchor alongside captain KL Rahul' },
+    gaikwad: { delta: { topOrderBatting: 2 }, note: 'India ODI bilateral squad opener alongside KL Rahul' },
+    sai: { delta: { topOrderBatting: 3 }, note: '2023 SA ODI debut back-to-back fifties under KL Rahul' },
+    prabhsimran: { delta: { topOrderBatting: 2 }, note: '2019-21 PBKS young keeper-opener groomed under KL Rahul' },
+    pandey: { delta: { middleOrderBatting: 2 }, note: '2022 LSG playoff squad veteran under KL Rahul' },
+    tye: { delta: { paceBowling: 2 }, note: '2019 KXIP bowling unit alongside KL Rahul' },
     maxwell: { delta: { middleOrderBatting: -4 }, note: '2020 PBKS 108-run, 0-six drought under Rahul' },
     hooda: { delta: { middleOrderBatting: -3 }, note: 'Form dip in 2023 LSG middle order under Rahul' }
   },
@@ -392,7 +472,11 @@ const CAPTAIN_CHEMISTRY_MAP = {
     avesh: { delta: { paceBowling: 3 }, note: '2021 DC 24-wicket breakout pacer under Pant' },
     khaleel: { delta: { paceBowling: 3 }, note: '2022-24 DC powerplay left-arm strike under Pant' },
     pooran: { delta: { middleOrderBatting: 3 }, note: '2025 LSG 196 SR power-hitting core alongside Pant' },
-    marsh: { delta: { topOrderBatting: 2 } },
+    marsh_m: { delta: { topOrderBatting: 2 }, note: '2022-24 DC aggressive top-order partner under Pant' },
+    klrahul: { delta: { topOrderBatting: 2 }, note: '2022 SA T20I India series teammate alongside Pant' },
+    khan_m: { delta: { paceBowling: 2 }, note: '2025 LSG left-arm pace unit under Pant' },
+    badoni: { delta: { middleOrderBatting: 2 }, note: '2025 LSG finisher under captain Pant' },
+    bhuvi: { delta: { paceBowling: 3 }, note: '2022 SA T20I series POTM under captain Pant' },
     shaw: { delta: { topOrderBatting: -4 }, note: 'Opening form collapse & drop under Pant' },
     warner: { delta: { topOrderBatting: -3 }, note: '2024 DC late powerplay struggle' }
   },
@@ -418,7 +502,11 @@ const CAPTAIN_CHEMISTRY_MAP = {
     tilak: { delta: { middleOrderBatting: 2 }, note: '2023 Asian Games Gold India middle-order under Gaikwad' },
     rinku: { delta: { lowerOrderBatting: 2 }, note: '2023 Asian Games Gold India finisher under Gaikwad' },
     arshdeep: { delta: { paceBowling: 2 }, note: '2023 Asian Games Gold India pacer under Gaikwad' },
-    bishnoi: { delta: { spinBowling: 2 }, note: '2023 Asian Games Gold India leg-spinner under Gaikwad' }
+    bishnoi: { delta: { spinBowling: 2 }, note: '2023 Asian Games Gold India leg-spinner under Gaikwad' },
+    sai_k: { delta: { spinBowling: 3 }, note: '2023 Asian Games Gold India left-arm spinner under Gaikwad' },
+    tripathi: { delta: { middleOrderBatting: 2 }, note: '2025 CSK top/middle-order teammate under Gaikwad' },
+    ashwin: { delta: { spinBowling: 2 }, note: '2025 CSK homecoming veteran off-spinner under Gaikwad' },
+    shardul: { delta: { paceBowling: 2 }, note: '2024 CSK seam wicket-taker under Gaikwad' }
   },
   raina: {
     jadeja: { delta: { spinBowling: 3, lowerOrderBatting: 2 }, note: '2016 Gujarat Lions table-topper all-rounder under Raina' },
@@ -429,7 +517,13 @@ const CAPTAIN_CHEMISTRY_MAP = {
     dhoni: { delta: { middleOrderBatting: 2 }, note: 'CSK/India leadership chemistry with Raina' },
     rohit: { delta: { topOrderBatting: 2 }, note: '2010-11 India white-ball tour core under Raina' },
     dhawan: { delta: { topOrderBatting: 2 }, note: '2011 West Indies & Bangladesh tour under Raina' },
-    bhuvi: { delta: { paceBowling: 2 }, note: '2014 Bangladesh tour pace leader under Raina' }
+    bhuvi: { delta: { paceBowling: 2 }, note: '2014 Bangladesh tour pace leader under Raina' },
+    kohli: { delta: { middleOrderBatting: 2 }, note: '2010-14 India white-ball top-order core under stand-in Raina' },
+    bravo: { delta: { paceBowling: 3, lowerOrderBatting: 2 }, note: '2016-17 Gujarat Lions table-topper all-rounder under Raina' },
+    tye: { delta: { paceBowling: 3 }, note: '2017 Gujarat Lions hat-trick IPL debut under Raina' },
+    pathan_y: { delta: { middleOrderBatting: 2 }, note: '2010 Zimbabwe India tour teammate under Raina' },
+    ashwin: { delta: { spinBowling: 2 }, note: '2014 Bangladesh ODI tour spinner under Raina' },
+    harbhajan: { delta: { spinBowling: 2 }, note: '2011 West Indies ODI series veteran under Raina' }
   },
   karthik: {
     russell: { delta: { lowerOrderBatting: 4, paceBowling: 2 }, note: 'Historic 510-run 205 SR 2019 MVP season under KKR captain DK' },
@@ -439,7 +533,10 @@ const CAPTAIN_CHEMISTRY_MAP = {
     varun: { delta: { spinBowling: 3 }, note: '2020 KKR mystery-spin 17-wicket arrival under DK' },
     kuldeep: { delta: { spinBowling: 2 }, note: '2018 KKR Playoff 17-wicket attack under DK' },
     prasidh: { delta: { paceBowling: 2 }, note: 'KKR express pace debut under DK' },
-    cummins: { delta: { paceBowling: 2, lowerOrderBatting: 1 }, note: '2020 KKR squad pacer under DK' }
+    cummins: { delta: { paceBowling: 2, lowerOrderBatting: 1 }, note: '2020 KKR squad pacer under DK' },
+    chawla: { delta: { spinBowling: 2 }, note: '2018 KKR playoff veteran leg-spinner under DK' },
+    johnson: { delta: { paceBowling: 2 }, note: '2018 KKR playoff left-arm quick under DK' },
+    tripathi: { delta: { topOrderBatting: 2 }, note: '2020 KKR attacking opener arrival under DK' }
   },
   rahane: {
     buttler: { delta: { topOrderBatting: 4 }, note: '2018 RR 5 consecutive fifties surge under Rahane' },
@@ -456,21 +553,37 @@ const CAPTAIN_CHEMISTRY_MAP = {
     pant: { delta: { middleOrderBatting: 4 }, note: '2021 Gabba 89* immortal Test chase under Rahane' },
     ashwin: { delta: { spinBowling: 3 }, note: '2020-21 BGT Sydney grit & wickets under Rahane' },
     jadeja: { delta: { lowerOrderBatting: 3, spinBowling: 2 }, note: '2020 MCG Boxing Day victory core under Rahane' },
-    gill: { delta: { topOrderBatting: 3 }, note: '2021 Gabba 91 breakout opener under Rahane' }
+    gill: { delta: { topOrderBatting: 3 }, note: '2021 Gabba 91 breakout opener under Rahane' },
+    kohli: { delta: { topOrderBatting: 2 }, note: 'India red-ball core alongside deputy/stand-in Rahane' },
+    iyer: { delta: { middleOrderBatting: 2 }, note: '2017 Dharamsala Test victory debut under Rahane' },
+    agarwal: { delta: { topOrderBatting: 2 }, note: '2021 BGT Australia Test victory teammate under Rahane' },
+    nitish_r: { delta: { middleOrderBatting: 2 }, note: '2025 RR experienced middle-order teammate under Rahane' },
+    venkatesh: { delta: { middleOrderBatting: 2 }, note: '2025 KKR middle-order core under Rahane' },
+    kulkarni: { delta: { paceBowling: 2 }, note: '2018-19 RR lead new-ball swing pacer under Rahane' },
+    bhatia: { delta: { paceBowling: 2 }, note: 'RR middle-overs seam utility under Rahane' },
+    tripathi: { delta: { middleOrderBatting: 2 }, note: '2018-19 RR top/middle-order contributor under Rahane' },
+    dhoni: { delta: { middleOrderBatting: 2 }, note: '2015 Zimbabwe tour & 2017 RPSG senior partnership with Rahane' }
   },
   nitish_r: {
     rinku: { delta: { lowerOrderBatting: 4 }, note: 'Famous 5 sixes chase & 474-run 2023 season under Nitish Rana' },
     varun: { delta: { spinBowling: 3 }, note: '20-wicket 2023 KKR spin spearhead under Nitish Rana' },
     narine: { delta: { spinBowling: 2 }, note: '2023 KKR tight middle overs under Nitish Rana' },
     russell: { delta: { lowerOrderBatting: 2 }, note: '2023 KKR finisher alongside Nitish Rana' },
-    vaibhav: { delta: { paceBowling: 2 }, note: '2023 KKR new-ball debut pacer under Nitish Rana' }
+    vaibhav: { delta: { paceBowling: 2 }, note: '2023 KKR new-ball debut pacer under Nitish Rana' },
+    venkatesh: { delta: { topOrderBatting: 3 }, note: '2023 KKR century & 404-run surge under Nitish Rana' },
+    shardul: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2023 KKR RCB blitz 68 & impact under Nitish Rana' }
   },
   harbhajan: {
     sachin: { delta: { topOrderBatting: 2 }, note: '2011-12 MI & India stalwart alongside Harbhajan' },
     malinga: { delta: { paceBowling: 3 }, note: '2011 Champions League T20 winning spearhead under Harbhajan' },
     pollard: { delta: { lowerOrderBatting: 3 }, note: '2011 CLT20 clutch power under Harbhajan' },
     rayudu: { delta: { middleOrderBatting: 2 }, note: '2011-12 MI consistent core under Harbhajan' },
-    chahal: { delta: { spinBowling: 2 }, note: '2011 CLT20 Final winning debut spinner under Harbhajan' }
+    chahal: { delta: { spinBowling: 2 }, note: '2011 CLT20 Final winning debut spinner under Harbhajan' },
+    rohit: { delta: { middleOrderBatting: 3 }, note: '2011-12 MI championship-building middle-order pillar under Harbhajan' },
+    bravo: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2008-10 MI seam all-rounder teammate with Harbhajan' },
+    ojha_p: { delta: { spinBowling: 2 }, note: '2012 MI spin twin partner alongside Harbhajan' },
+    sky: { delta: { middleOrderBatting: 1 }, note: '2012-13 MI early squad grooming alongside Harbhajan' },
+    rp_singh: { delta: { paceBowling: 2 }, note: '2012 MI playoff seam bowler under Harbhajan' }
   },
   ashwin: {
     klrahul: { delta: { topOrderBatting: 4 }, note: '659-run 158 SR 2018 PBKS breakout under Ashwin' },
@@ -478,7 +591,8 @@ const CAPTAIN_CHEMISTRY_MAP = {
     agarwal: { delta: { topOrderBatting: 3 }, note: '2018-19 PBKS top-order spark under Ashwin' },
     shami: { delta: { paceBowling: 3 }, note: '2019 PBKS 19-wicket pace leader under Ashwin' },
     tye: { delta: { paceBowling: 4 }, note: '2018 Purple Cap 24-wicket season under Ashwin' },
-    pooran: { delta: { middleOrderBatting: 2 }, note: '2019 PBKS 157 SR IPL arrival under Ashwin' }
+    pooran: { delta: { middleOrderBatting: 2 }, note: '2019 PBKS 157 SR IPL arrival under Ashwin' },
+    axar: { delta: { spinBowling: 2 }, note: '2018 KXIP left-arm finger-spin twin alongside Ashwin' }
   },
   sehwag: {
     gambhir: { delta: { topOrderBatting: 4 }, note: 'Iconic Delhi & India opening partnership alongside Sehwag' },
@@ -489,7 +603,15 @@ const CAPTAIN_CHEMISTRY_MAP = {
     mishra: { delta: { spinBowling: 3 }, note: '2008 DD hat-trick leg-spinner under Sehwag' },
     pathan_i: { delta: { lowerOrderBatting: 2, paceBowling: 2 }, note: '2011-12 DD all-rounder under Sehwag' },
     sachin: { delta: { topOrderBatting: 2 }, note: '2011 World Cup & India ODI partnership alongside Sehwag' },
-    zaheer: { delta: { paceBowling: 2 }, note: 'India championship fast bowler alongside Sehwag' }
+    zaheer: { delta: { paceBowling: 2 }, note: 'India championship fast bowler alongside Sehwag' },
+    dhoni: { delta: { middleOrderBatting: 2 }, note: '2011 IND 219 ODI & Test middle-order core under Sehwag' },
+    rohit: { delta: { middleOrderBatting: 2 }, note: '2011 WI & IND bilateral ODI runs under stand-in Sehwag' },
+    kohli: { delta: { topOrderBatting: 2 }, note: '2011 IND ODI bilateral century chase under stand-in Sehwag' },
+    raina: { delta: { middleOrderBatting: 2 }, note: 'India white-ball middle-order teammate under Sehwag' },
+    pietersen: { delta: { middleOrderBatting: 3 }, note: '2012 DD 103* match-winning blitz under Sehwag' },
+    bhatia: { delta: { paceBowling: 2 }, note: '2008-10 DD economical seam utility under Sehwag' },
+    dinda: { delta: { paceBowling: 2 }, note: '2011 DD seam attack spell under Sehwag' },
+    pathan_y: { delta: { middleOrderBatting: 2 }, note: 'India white-ball 2011 series power under Sehwag' }
   },
   zaheer: {
     pant: { delta: { middleOrderBatting: 3 }, note: '2016-17 DD fearless youth arrival backed by Zaheer' },
@@ -498,14 +620,19 @@ const CAPTAIN_CHEMISTRY_MAP = {
     morris: { delta: { paceBowling: 3, lowerOrderBatting: 2 }, note: '32-ball 82* & strike pace under Zaheer' },
     cummins: { delta: { paceBowling: 2 }, note: '2017 DD pace pairing with Zaheer' },
     dekock: { delta: { topOrderBatting: 3 }, note: '2016 DD 445-run century opener under Zaheer' },
-    shami: { delta: { paceBowling: 2 }, note: '2016-17 DD pace squad growth under Zaheer' }
+    shami: { delta: { paceBowling: 2 }, note: '2016-17 DD pace squad growth under Zaheer' },
+    tahir: { delta: { spinBowling: 2 }, note: '2016 DD leg-spin wicket option under Zaheer' },
+    morkel_a: { delta: { paceBowling: 2 }, note: '2015-16 DD seam all-rounder under Zaheer' }
   },
   bhuvi: {
     warner: { delta: { topOrderBatting: 2 }, note: 'SRH core leadership tandem with Bhuvi' },
     rashid: { delta: { spinBowling: 3 }, note: 'SRH world-class spin choke under stand-in captain Bhuvi' },
     sandeep: { delta: { paceBowling: 2 }, note: 'SRH new-ball swing duo alongside Bhuvi' },
     natarajan: { delta: { paceBowling: 2 }, note: 'SRH death-overs yorker partner with Bhuvi' },
-    dhawan: { delta: { topOrderBatting: 2 }, note: 'India white-ball stand-in tour & SRH veteran alongside Bhuvi' }
+    dhawan: { delta: { topOrderBatting: 2 }, note: 'India white-ball stand-in tour & SRH veteran alongside Bhuvi' },
+    abhishek: { delta: { topOrderBatting: 2 }, note: '2022-23 SRH emerging opener under stand-in Bhuvi' },
+    tripathi: { delta: { middleOrderBatting: 2 }, note: '2022-23 SRH counter-attacker alongside Bhuvi' },
+    klass: { delta: { middleOrderBatting: 2 }, note: '2023 SRH 448-run breakout season alongside Bhuvi' }
   },
   kumble: {
     kallis: { delta: { topOrderBatting: 3, paceBowling: 2 }, note: 'Classical RCB anchor & seam under Kumble' },
@@ -518,7 +645,13 @@ const CAPTAIN_CHEMISTRY_MAP = {
     harbhajan: { delta: { spinBowling: 3 }, note: 'Iconic India twin-spin attack with Kumble' },
     yuvraj: { delta: { middleOrderBatting: 2 }, note: 'India international core under Kumble' },
     uthappa: { delta: { middleOrderBatting: 2 }, note: '2009-10 RCB playoff surges under Kumble' },
-    sehwag: { delta: { topOrderBatting: 3 }, note: 'India Test match-winner alongside Kumble' }
+    sehwag: { delta: { topOrderBatting: 3 }, note: 'India Test match-winner alongside Kumble' },
+    dhoni: { delta: { middleOrderBatting: 2 }, note: '2007-08 India Test team core under Kumble' },
+    gambhir: { delta: { topOrderBatting: 3 }, note: '2008 Test series double-century breakthrough under Kumble' },
+    pietersen: { delta: { middleOrderBatting: 2 }, note: '2009-10 RCB Final/Semifinal charge under Kumble' },
+    praveen: { delta: { paceBowling: 3 }, note: '2009-10 RCB new-ball swing spearhead under Kumble' },
+    rp_singh: { delta: { paceBowling: 2 }, note: '2007-08 India Test tour swing pacer under Kumble' },
+    sreesanth: { delta: { paceBowling: 2 }, note: '2007-08 India Test seam attacker under Kumble' }
   },
   sachin: {
     malinga: { delta: { paceBowling: 4 }, note: 'Peak yorker devastation under Sachin' },
@@ -529,18 +662,28 @@ const CAPTAIN_CHEMISTRY_MAP = {
     sehwag: { delta: { topOrderBatting: 3 }, note: '2011 World Cup winning India opening pair with Sachin' },
     yuvraj: { delta: { middleOrderBatting: 2 }, note: '2011 World Cup India championship teammate with Sachin' },
     munaf: { delta: { paceBowling: 2 }, note: '2011 MI playoff & WC winning pacer alongside Sachin' },
-    rohit: { delta: { middleOrderBatting: 2 }, note: 'Early MI arrival alongside Sachin' }
+    rohit: { delta: { middleOrderBatting: 2 }, note: 'Early MI arrival alongside Sachin' },
+    dhoni: { delta: { middleOrderBatting: 2 }, note: 'India international bilateral senior core alongside Sachin' },
+    gambhir: { delta: { topOrderBatting: 2 }, note: 'India Test/ODI top-order teammate alongside Sachin' },
+    kumble: { delta: { spinBowling: 2 }, note: '1990s-2000s India Test/ODI spin champion under Sachin' },
+    bravo: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2008-10 MI seam all-rounder under Sachin' },
+    ojha_p: { delta: { spinBowling: 2 }, note: '2011-12 MI & India left-arm spinner alongside Sachin' },
+    rp_singh: { delta: { paceBowling: 2 }, note: '2011-12 MI & India seam partner alongside Sachin' }
   },
   gilchrist: {
     rohit: { delta: { middleOrderBatting: 3, spinBowling: 2 }, note: '2009 Championship young finisher & hat-trick under Gilchrist' },
     rp_singh: { delta: { paceBowling: 4 }, note: '2009 Purple Cap 23 wickets under Gilchrist' },
     ojha_p: { delta: { spinBowling: 3 }, note: '2009/2010 wicket-taking spin surge under Gilchrist' },
     marsh_s: { delta: { topOrderBatting: 3 }, note: 'KXIP opening pair chemistry with Gilchrist' },
-    sharma_s: { delta: { middleOrderBatting: 1 } },
     sandeep: { delta: { paceBowling: 2 }, note: '2013 KXIP IPL debut swing bowler under Gilchrist' },
     chawla: { delta: { spinBowling: 2 }, note: '2011-13 KXIP leg-spinner under Gilchrist' },
     harris_r: { delta: { paceBowling: 3 }, note: '2009 Deccan Chargers championship & Australia quick under Gilchrist' },
     miller: { delta: { middleOrderBatting: 3 }, note: '2013 KXIP 38-ball century explosion under Gilchrist' },
+    praveen: { delta: { paceBowling: 3 }, note: '2011-13 KXIP swing spearhead under Gilchrist' },
+    warne: { delta: { spinBowling: 2 }, note: '2001-05 Australia ODI leg-spin icon alongside Gilchrist' },
+    watson: { delta: { paceBowling: 2, topOrderBatting: 2 }, note: '2007 WC winning Australia all-rounder alongside Gilchrist' },
+    johnson: { delta: { paceBowling: 2 }, note: 'Australia pace spearhead alongside stand-in Gilchrist' },
+    bollinger: { delta: { paceBowling: 2 }, note: 'Australia ODI pace bowler alongside stand-in Gilchrist' },
     harbhajan: { delta: { spinBowling: -2 }, note: 'Old India-Australia Test rivalry intensity' }
   },
   ganguly: {
@@ -556,6 +699,12 @@ const CAPTAIN_CHEMISTRY_MAP = {
     balaji: { delta: { paceBowling: 2 }, note: '2004 Pakistan tour folk-hero seam under Ganguly' },
     dhoni: { delta: { middleOrderBatting: 2 }, note: '2005 India 148 & 183* fearless #3 backing by Ganguly' },
     kumble: { delta: { spinBowling: 3 }, note: '2003 WC & historic overseas Test attack under Ganguly' },
+    gambhir: { delta: { topOrderBatting: 2 }, note: '2003-04 India white-ball debut backed by Ganguly' },
+    raina: { delta: { middleOrderBatting: 2 }, note: '2005 India ODI arrival backed by Ganguly' },
+    karthik: { delta: { wicketkeeping: 2 }, note: '2004 India debut keeper backed by Ganguly' },
+    rp_singh: { delta: { paceBowling: 2 }, note: '2005 India ODI swing debut under Ganguly' },
+    sreesanth: { delta: { paceBowling: 2 }, note: '2006 India Test pace emergence alongside Ganguly' },
+    dinda: { delta: { paceBowling: 2 }, note: '2008 KKR & 2012 PWI domestic pace weapon under Ganguly' },
     gayle: { delta: { topOrderBatting: -3 }, note: 'Underutilized early KKR spell before RCB surge' }
   },
   faf: {
@@ -563,12 +712,14 @@ const CAPTAIN_CHEMISTRY_MAP = {
     siraj: { delta: { paceBowling: 3 }, note: 'Powerplay wicket spearhead under Faf' },
     maxwell: { delta: { middleOrderBatting: 3, spinBowling: 1 }, note: 'KGF explosive RCB core under Faf' },
     patidar: { delta: { middleOrderBatting: 3 }, note: 'Spin-crushing #3 backed by Faf' },
-    dk_k: { delta: { lowerOrderBatting: 3 }, note: 'Vintage death finishing peak under Faf' },
     karthik: { delta: { lowerOrderBatting: 3 }, note: '183 SR RCB finisher surge under Faf' },
     hazlewood: { delta: { paceBowling: 3 }, note: '2022 RCB 20-wicket hard-length attack under Faf' },
     harshal: { delta: { paceBowling: 2 }, note: '2022 RCB 19-wicket playoff run under Faf' },
     green: { delta: { middleOrderBatting: 2, paceBowling: 1 }, note: '2024 RCB playoff surge under Faf' },
-    dayal: { delta: { paceBowling: 2 } },
+    yash_d: { delta: { paceBowling: 2 }, note: '2024 RCB comeback death-overs left-armer under Faf' },
+    sharma_k: { delta: { spinBowling: 2 }, note: '2022-24 RCB middle-overs leg-spinner under Faf' },
+    morkel_m: { delta: { paceBowling: 3 }, note: '2016-18 South Africa pace spearhead under Faf' },
+    morkel_a: { delta: { paceBowling: 2 }, note: 'South Africa international seam teammate under Faf' },
     abd: { delta: { middleOrderBatting: 4 }, note: 'South Africa international championship core under Faf' },
     steyn: { delta: { paceBowling: 3 }, note: 'South Africa all-format Test spearhead under Faf' },
     rabada: { delta: { paceBowling: 3 }, note: 'South Africa strike pace spearhead under Faf' },
@@ -602,7 +753,10 @@ const CAPTAIN_CHEMISTRY_MAP = {
     narine: { delta: { spinBowling: 3 }, note: 'TKR CPL title-winning spin weapon under Bravo' },
     gayle: { delta: { topOrderBatting: 3 }, note: '2016 T20 WC & West Indies opening legend alongside Bravo' },
     russell: { delta: { lowerOrderBatting: 2 }, note: 'West Indies title-winning all-rounder with Bravo' },
-    holder: { delta: { paceBowling: 2 }, note: 'West Indies multi-format teammate alongside Bravo' }
+    holder: { delta: { paceBowling: 2 }, note: 'West Indies multi-format teammate alongside Bravo' },
+    jadeja: { delta: { spinBowling: 2, lowerOrderBatting: 2 }, note: 'CSK championship all-round twin with Bravo' },
+    pooran: { delta: { middleOrderBatting: 2 }, note: 'TKR & West Indies explosive left-hander with Bravo' },
+    hetmyer: { delta: { lowerOrderBatting: 2 }, note: 'West Indies white-ball power hitter under Bravo' }
   },
   holder: {
     pooran: { delta: { middleOrderBatting: 3 }, note: '2019 WC West Indies rise under Holder' },
@@ -633,13 +787,18 @@ const CAPTAIN_CHEMISTRY_MAP = {
     boult: { delta: { paceBowling: 4 }, note: '2015 World Cup leading New Zealand spearhead under McCullum' },
     mcclenaghan: { delta: { paceBowling: 3 }, note: 'New Zealand white-ball quick under McCullum' },
     narine: { delta: { spinBowling: 2 }, note: 'KKR opening-era teammate with McCullum' },
-    ganguly: { delta: { topOrderBatting: 1 }, note: '2008 KKR opening pair with McCullum' }
+    ganguly: { delta: { topOrderBatting: 1 }, note: '2008 KKR opening pair with McCullum' },
+    iqbal: { delta: { spinBowling: 2 }, note: '2009-10 KKR tight left-arm spinner under McCullum' },
+    dinda: { delta: { paceBowling: 2 }, note: '2008-09 KKR new-ball pacer alongside McCullum' }
   },
   pietersen: {
     kallis: { delta: { topOrderBatting: 2 }, note: '2009 RCB senior pairing with Pietersen' },
     sehwag: { delta: { topOrderBatting: 2 }, note: '2012-14 DD attacking duo alongside Pietersen' },
     dekock: { delta: { topOrderBatting: 2 }, note: '2014 DD young opener alongside captain Pietersen' },
-    shami: { delta: { paceBowling: 2 }, note: '2014 DD pace attack under Pietersen' }
+    shami: { delta: { paceBowling: 2 }, note: '2014 DD pace attack under Pietersen' },
+    agarwal: { delta: { topOrderBatting: 2 }, note: '2014 DD opening prospect under Pietersen' },
+    tahir: { delta: { spinBowling: 2 }, note: '2014 DD wicket-taking leg-spinner under Pietersen' },
+    morkel_a: { delta: { paceBowling: 2 }, note: '2015 DD pace all-rounder alongside Pietersen' }
   },
   shakib: {
     mustafizur: { delta: { paceBowling: 3 }, note: 'Bangladesh white-ball death spearhead under Shakib' },
@@ -649,7 +808,10 @@ const CAPTAIN_CHEMISTRY_MAP = {
     rahane: { delta: { topOrderBatting: 3 }, note: '2014-15 RR productive opening duo with Watson' },
     samson: { delta: { middleOrderBatting: 3 }, note: '2014-15 RR young star backed by Watson' },
     morris: { delta: { paceBowling: 2 }, note: '2015 RR strike pace all-rounder under Watson' },
-    warner: { delta: { topOrderBatting: 2 }, note: 'Australia white-ball opener alongside Watson' }
+    warner: { delta: { topOrderBatting: 2 }, note: 'Australia white-ball opener alongside Watson' },
+    kulkarni: { delta: { paceBowling: 3 }, note: '2014-15 RR 16-wicket new-ball spearhead under Watson' },
+    bhatia: { delta: { paceBowling: 2 }, note: '2014-15 RR clever seam cutter option under Watson' },
+    gilchrist: { delta: { topOrderBatting: 2 }, note: '2007 WC Australia championship teammate with Watson' }
   },
   parag: {
     jaiswal: { delta: { topOrderBatting: 2 }, note: '2025 RR opening assault under stand-in captain Parag' },
@@ -667,7 +829,121 @@ const CAPTAIN_CHEMISTRY_MAP = {
     chahar_r: { delta: { spinBowling: 2 }, note: '2022 PBKS leg-spinner under Agarwal' },
     bairstow: { delta: { topOrderBatting: 2 }, note: '2022 PBKS 176 SR opening switch under Agarwal' },
     jitesh: { delta: { lowerOrderBatting: 2 }, note: '2022 PBKS 164 SR debut finisher backed by Agarwal' },
-    shahrukh: { delta: { lowerOrderBatting: 2 }, note: '2022 PBKS death six-hitter under Agarwal' }
+    shahrukh: { delta: { lowerOrderBatting: 2 }, note: '2022 PBKS death six-hitter under Agarwal' },
+    prabhsimran: { delta: { topOrderBatting: 2 }, note: '2022 PBKS young opening squad option under Agarwal' }
+  },
+  dhawan: {
+    bairstow: { delta: { topOrderBatting: 3 }, note: '2022-24 PBKS destructive opening partner with Dhawan' },
+    livingstone: { delta: { middleOrderBatting: 3 }, note: '2022-24 PBKS big-hitting match-winner under Dhawan' },
+    rabada: { delta: { paceBowling: 3 }, note: '2022-24 PBKS strike pace spearhead under Dhawan' },
+    arshdeep: { delta: { paceBowling: 3 }, note: '2022-24 PBKS death-overs spearhead under Dhawan' },
+    shashank: { delta: { lowerOrderBatting: 4 }, note: '2024 PBKS sensational 61* GT chase breakout under Dhawan' },
+    ashutosh: { delta: { lowerOrderBatting: 3 }, note: '2024 PBKS fearless 61 off 28 finish under Dhawan' },
+    prabhsimran: { delta: { topOrderBatting: 3 }, note: '2023-24 PBKS maiden IPL century opener under Dhawan' },
+    jitesh: { delta: { lowerOrderBatting: 3, wicketkeeping: 1 }, note: '2023 PBKS 156 SR finisher & India call-up under Dhawan' },
+    chahar_r: { delta: { spinBowling: 2 }, note: '2022-24 PBKS primary leg-spinner under Dhawan' },
+    gill: { delta: { topOrderBatting: 4 }, note: '2022 India WI & ZIM ODI series POTM surge under Dhawan' },
+    kishan: { delta: { topOrderBatting: 3 }, note: '2021-22 India ODI explosive bursts under Dhawan' },
+    samson: { delta: { middleOrderBatting: 3 }, note: '2021-22 India ODI bilateral reliability under Dhawan' },
+    sky: { delta: { middleOrderBatting: 3 }, note: '2021 SL ODI debut POTM & runs under Dhawan' },
+    bhuvi: { delta: { paceBowling: 2 }, note: '2021 SL India deputy & SRH teammate under Dhawan' },
+    chahal: { delta: { spinBowling: 3 }, note: '2021-22 India white-ball wicket-taker under Dhawan' },
+    kuldeep: { delta: { spinBowling: 2 }, note: '2021-22 India white-ball comeback wickets under Dhawan' },
+    shaw: { delta: { topOrderBatting: 2 }, note: '2021 SL India ODI attacking starts under Dhawan' },
+    rohit: { delta: { topOrderBatting: 2 }, note: 'India ODI opening tandem alongside stand-in Dhawan' },
+    steyn: { delta: { paceBowling: 2 }, note: '2014 SRH fiery new-ball spell under Dhawan' },
+    warner: { delta: { topOrderBatting: 2 }, note: '2014 SRH opening pair alongside Dhawan' }
+  },
+  abd: {
+    faf: { delta: { topOrderBatting: 3 }, note: 'Long-time South Africa ODI top-order duo with captain AB' },
+    dekock: { delta: { topOrderBatting: 3, wicketkeeping: 1 }, note: '2015 WC South Africa explosive opener under AB' },
+    miller: { delta: { middleOrderBatting: 3 }, note: '2015 WC South Africa finishing partner with AB' },
+    steyn: { delta: { paceBowling: 4 }, note: 'South Africa fiery world #1 pace spearhead under AB' },
+    rabada: { delta: { paceBowling: 3 }, note: 'South Africa express pace breakout backed by AB' },
+    tahir: { delta: { spinBowling: 3 }, note: '2015 WC South Africa leading leg-spinner under AB' },
+    morkel_m: { delta: { paceBowling: 3 }, note: '2015 WC South Africa bounce spearhead under AB' },
+    morkel_a: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: 'South Africa white-ball seam all-rounder with AB' }
+  },
+  dekock: {
+    rabada: { delta: { paceBowling: 3 }, note: 'South Africa white-ball pace spearhead under De Kock' },
+    miller: { delta: { middleOrderBatting: 3 }, note: 'South Africa middle-order finisher under De Kock' },
+    klass: { delta: { middleOrderBatting: 3 }, note: 'South Africa white-ball spin destroyer under De Kock' },
+    ngidi: { delta: { paceBowling: 3 }, note: '2020 South Africa ODI death-overs strike bowler under De Kock' },
+    faf: { delta: { topOrderBatting: 2 }, note: '2020 South Africa white-ball senior bat alongside De Kock' }
+  },
+  kallis: {
+    kohli: { delta: { topOrderBatting: 2 }, note: 'Early 2009 RCB leadership & batting mentor alongside Kallis' },
+    steyn: { delta: { paceBowling: 3 }, note: '2009 RCB & South Africa pace spearhead alongside Kallis' },
+    kumble: { delta: { spinBowling: 2 }, note: '2009 RCB tactical spin bowling duo alongside Kallis' },
+    iqbal: { delta: { spinBowling: 2 }, note: 'KKR disciplined left-arm spin under stand-in Kallis' },
+    narine: { delta: { spinBowling: 2 }, note: 'KKR mystery spin weapon alongside Kallis' },
+    pathan_y: { delta: { middleOrderBatting: 2 }, note: 'KKR championship middle-order ally with Kallis' }
+  },
+  malinga: {
+    murali: { delta: { spinBowling: 3 }, note: 'Sri Lanka golden era bowling icon alongside Malinga' },
+    sangakkara: { delta: { middleOrderBatting: 3, wicketkeeping: 1 }, note: '2014 T20 WC Champion Sri Lanka senior core under Malinga' },
+    jayawardene: { delta: { topOrderBatting: 3 }, note: '2014 T20 WC Champion Sri Lanka winning final under Malinga' },
+    hasaranga: { delta: { spinBowling: 2 }, note: 'Sri Lanka T20I leg-spin handover under veteran captain Malinga' }
+  },
+  hussey: {
+    warner: { delta: { topOrderBatting: 2 }, note: 'Australia batting teammate alongside stand-in Hussey' },
+    watson: { delta: { topOrderBatting: 2, paceBowling: 2 }, note: 'Australia & CSK all-round partner with Hussey' },
+    gilchrist: { delta: { topOrderBatting: 2 }, note: '2007 WC Australia championship batting core alongside Hussey' }
+  },
+  gayle: {
+    pollard: { delta: { lowerOrderBatting: 3 }, note: 'West Indies & RCB/MI white-ball power duo alongside Gayle' },
+    bravo: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: 'West Indies 2012/2016 T20 WC champion teammate with Gayle' },
+    russell: { delta: { lowerOrderBatting: 3 }, note: 'West Indies explosive T20 finishing powerhouse alongside Gayle' },
+    narine: { delta: { spinBowling: 2 }, note: 'West Indies white-ball mystery-spin ally with Gayle' },
+    holder: { delta: { paceBowling: 2 }, note: 'West Indies international teammate alongside Gayle' },
+    pooran: { delta: { middleOrderBatting: 2 }, note: 'PBKS & West Indies left-hand explosive duo with Gayle' }
+  },
+  krunal: {
+    pooran: { delta: { middleOrderBatting: 3 }, note: '2023 LSG playoff middle-order surge under stand-in Krunal' },
+    stoinis: { delta: { middleOrderBatting: 3 }, note: '2023 LSG match-winning chase power under Krunal' },
+    dekock: { delta: { topOrderBatting: 2 }, note: '2023 LSG playoff opener alongside Krunal' },
+    bishnoi: { delta: { spinBowling: 3 }, note: '2023 LSG 16-wicket playoff leg-spinner under Krunal' },
+    khan_m: { delta: { paceBowling: 3 }, note: '2023 LSG clutch last-over MI victory under Krunal' },
+    badoni: { delta: { middleOrderBatting: 2 }, note: '2023 LSG playoff rescue finisher under Krunal' },
+    hardik: { delta: { lowerOrderBatting: 2, paceBowling: 2 }, note: 'MI championship brother tandem alongside Krunal' }
+  },
+  jadeja: {
+    conway: { delta: { topOrderBatting: 3 }, note: '2022 CSK breakthrough fluent left-hand opener under Jadeja' },
+    uthappa: { delta: { topOrderBatting: 2 }, note: '2022 CSK aggressive powerplay knocks alongside Jadeja' },
+    dube: { delta: { middleOrderBatting: 2 }, note: '2022 CSK 95* off 46 spin assault arrival under Jadeja' },
+    rayudu: { delta: { middleOrderBatting: 2 }, note: '2022 CSK middle-order veteran alongside Jadeja' },
+    gaikwad: { delta: { topOrderBatting: 2 }, note: '2022 CSK opening partner under Jadeja' },
+    bravo: { delta: { paceBowling: 2 }, note: '2022 CSK leading death wicket-taker under Jadeja' }
+  },
+  klass: {
+    miller: { delta: { middleOrderBatting: 3 }, note: 'South Africa & white-ball finishing powerhouse alongside Klaasen' },
+    rabada: { delta: { paceBowling: 2 }, note: 'South Africa strike pace partner alongside Klaasen' },
+    stubbs: { delta: { lowerOrderBatting: 2 }, note: 'South Africa middle/death six-hitting pair with Klaasen' },
+    abhishek: { delta: { topOrderBatting: 2 }, note: 'SRH explosive batting core alongside stand-in Klaasen' },
+    bhuvi: { delta: { paceBowling: 2 }, note: 'SRH bowling spearhead alongside stand-in Klaasen' }
+  },
+  yuvraj: {
+    sreesanth: { delta: { paceBowling: 2 }, note: '2008-09 KXIP energetic seam Spearhead under Yuvraj' },
+    marsh_s: { delta: { topOrderBatting: 3 }, note: '2008 KXIP inaugural Orange Cap winner under Yuvraj' },
+    pathan_i: { delta: { paceBowling: 2, lowerOrderBatting: 2 }, note: '2008-09 KXIP bowling/all-round core under Yuvraj' },
+    chawla: { delta: { spinBowling: 2 }, note: '2008-09 KXIP 17-wicket leg-spin arrival under Yuvraj' },
+    sangakkara: { delta: { middleOrderBatting: 3, wicketkeeping: 1 }, note: '2008 KXIP semifinalist #3 anchor under Yuvraj' },
+    ganguly: { delta: { topOrderBatting: 2 }, note: '2011 Pune Warriors veteran teammate alongside Yuvraj' }
+  },
+  head: {
+    cummins: { delta: { paceBowling: 3 }, note: '2024-25 SRH & Australia WTC/WC championship core alongside Head' },
+    starc: { delta: { paceBowling: 2 }, note: 'Australia left-arm spearhead alongside Head' },
+    hazlewood: { delta: { paceBowling: 2 }, note: 'Australia seam bowling teammate alongside Head' },
+    warner: { delta: { topOrderBatting: 2 }, note: 'Australia WC opening partnership alongside Head' },
+    abhishek: { delta: { topOrderBatting: 2 }, note: '2024 SRH record Travhishek opening pair alongside Head' }
+  },
+  vinay: {
+    kumble: { delta: { spinBowling: 2 }, note: 'Karnataka & RCB bowling mentor bond alongside Vinay' },
+    klrahul: { delta: { topOrderBatting: 2 }, note: 'Karnataka domestic title-winning golden teammate under Vinay' },
+    agarwal: { delta: { topOrderBatting: 2 }, note: 'Karnataka Ranji & Vijay Hazare winning opener under Vinay' },
+    pandey: { delta: { middleOrderBatting: 3 }, note: 'Karnataka domestic trophy dynasty run machine under Vinay' },
+    uthappa: { delta: { topOrderBatting: 2 }, note: 'Karnataka championship teammate under Vinay' },
+    prasidh: { delta: { paceBowling: 2 }, note: 'Karnataka fast-bowling protege groomed early under Vinay' }
   }
 };
 
@@ -719,15 +995,14 @@ export function evaluateCaptainChemistry(captain, squad = []) {
     let entry = rules ? rules[pl.id] : null;
 
     // Automatic International + Era-overlap chemistry fallback (covers current AND any future players)
-    if (!entry && captain?.country && pl.country === captain.country) {
+    if (!entry && captain?.country && pl.country === captain.country && areErasCompatible(captain.era, pl.era)) {
       if (captain.country !== 'India') {
         entry = {
           delta: getPerformanceScaledDelta(pl, captain, false),
           note: `${captain.country} international teammates under ${captain.name}`
         };
       } else if (
-        (captain.ratings?.captaincy || 0) >= 82 &&
-        areErasCompatible(captain.era, pl.era) &&
+        (captain.ratings?.captaincy || 0) >= 78 &&
         ((pl.ratings?.overall || 0) >= 81 || (pl.stats?.matches || 0) >= 45)
       ) {
         entry = {
