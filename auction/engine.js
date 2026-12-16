@@ -1788,6 +1788,11 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
   const skippedSet = new Set(room.skippedTeamIds || []);
   const lotNumber = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
 
+  const bidMs = getBidTimerMs(room);
+  const idleMs = getIdleTimerMs(room);
+  const capTimerLeft = (v) => (v == null ? null : Math.min(bidMs, Math.max(0, v)));
+  const capIdleLeft = (v) => (v == null ? null : Math.min(idleMs, Math.max(0, v)));
+
   if (options.delta && Number(options.knownLot) === lotNumber && options.knownPhase === room.phase) {
     return {
       delta: true,
@@ -1817,9 +1822,9 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
       startingEndsAt: room.startingEndsAt || null,
       startingMsLeft: room.paused ? (room.pauseInfo?.remainingStartMs ?? null) : (room.startingEndsAt ? Math.max(0, room.startingEndsAt - now) : null),
       idleEndsAt: room.idleEndsAt || null,
-      idleMsLeft: room.paused ? (room.pauseInfo?.remainingIdleMs ?? null) : (room.idleEndsAt ? Math.max(0, room.idleEndsAt - now) : null),
+      idleMsLeft: room.paused ? (room.pauseInfo?.remainingIdleMs ?? null) : capIdleLeft(room.idleEndsAt ? room.idleEndsAt - now : null),
       timerEndsAt: room.timerEndsAt || null,
-      timerMsLeft: room.paused ? (room.pauseInfo?.remainingBidMs ?? null) : (room.timerEndsAt ? Math.max(0, room.timerEndsAt - now) : null),
+      timerMsLeft: room.paused ? (room.pauseInfo?.remainingBidMs ?? null) : capTimerLeft(room.timerEndsAt ? room.timerEndsAt - now : null),
       lotResultEndsAt: room.lotResultEndsAt || null,
       lotResultMsLeft: room.paused ? (room.pauseInfo?.remainingLotResultMs ?? null) : (room.lotResultEndsAt ? Math.max(0, room.lotResultEndsAt - now) : null),
       roleSelectionEndsAt: room.roleSelectionEndsAt || null,
@@ -1893,9 +1898,9 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
     startingMsLeft: room.paused ? (room.pauseInfo?.remainingStartMs ?? null) : (room.startingEndsAt ? Math.max(0, room.startingEndsAt - now) : null),
     readyTeamIds: room.readyTeamIds || [],
     idleEndsAt: room.idleEndsAt || null,
-    idleMsLeft: room.paused ? (room.pauseInfo?.remainingIdleMs ?? null) : (room.idleEndsAt ? Math.max(0, room.idleEndsAt - now) : null),
+    idleMsLeft: room.paused ? (room.pauseInfo?.remainingIdleMs ?? null) : capIdleLeft(room.idleEndsAt ? room.idleEndsAt - now : null),
     timerEndsAt: room.timerEndsAt || null,
-    timerMsLeft: room.paused ? (room.pauseInfo?.remainingBidMs ?? null) : (room.timerEndsAt ? Math.max(0, room.timerEndsAt - now) : null),
+    timerMsLeft: room.paused ? (room.pauseInfo?.remainingBidMs ?? null) : capTimerLeft(room.timerEndsAt ? room.timerEndsAt - now : null),
     lotResultEndsAt: room.lotResultEndsAt || null,
     lotResultMsLeft: room.paused ? (room.pauseInfo?.remainingLotResultMs ?? null) : (room.lotResultEndsAt ? Math.max(0, room.lotResultEndsAt - now) : null),
     roleSelectionEndsAt: room.roleSelectionEndsAt || null,
@@ -2125,9 +2130,9 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       se: room.startingEndsAt || null,
       sm: room.startingEndsAt ? Math.max(0, room.startingEndsAt - now) : null,
       ie: room.idleEndsAt || null,
-      im: room.idleEndsAt ? Math.max(0, room.idleEndsAt - now) : null,
+      im: room.idleEndsAt ? Math.min(getIdleTimerMs(room), Math.max(0, room.idleEndsAt - now)) : null,
       te: room.timerEndsAt || null,
-      tm: room.timerEndsAt ? Math.max(0, room.timerEndsAt - now) : null,
+      tm: room.timerEndsAt ? Math.min(getBidTimerMs(room), Math.max(0, room.timerEndsAt - now)) : null,
       le: room.lotResultEndsAt || null,
       lm: room.lotResultEndsAt ? Math.max(0, room.lotResultEndsAt - now) : null,
       re: room.roleSelectionEndsAt || null,
@@ -2820,7 +2825,8 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       room.highestBidderId = team.id;
       room.bidCount = (room.bidCount || 0) + 1;
       room.idleEndsAt = null;
-      room.timerEndsAt = Date.now() + getBidTimerMs(room);
+      // Include 1200ms transit pad for RTDB write + live push so every player sees full 10s / 6s timer start together
+      room.timerEndsAt = Date.now() + getBidTimerMs(room) + 1200;
       room.bidHistory = [
         { teamId: team.id, teamName: team.name, badge: team.theme.badge, color: team.theme.color, amount: val, step: actualStep, timestamp: Date.now() },
         ...(room.bidHistory || [])

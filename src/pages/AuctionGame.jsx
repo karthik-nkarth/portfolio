@@ -411,6 +411,7 @@ function AuctionCountdownBar({
 
   const d = deadlinesRef.current;
   const isBidClock = !stagingNext && (Boolean(hasTimer) || (!paused && (isSyncingBid || optActive)) || (paused && frozenTimerMs != null));
+  const renderNow = Math.max(tickNow, Date.now());
   const msLeft = stagingNext
     ? idleLimitMs
     : paused
@@ -418,9 +419,9 @@ function AuctionCountdownBar({
     : isSyncingBid || optActive
     ? bidLimitMs
     : hasTimer && d.bidDeadline
-    ? Math.max(0, d.bidDeadline - tickNow)
+    ? Math.min(bidLimitMs, Math.max(0, d.bidDeadline - renderNow))
     : d.idleDeadline
-    ? Math.max(0, d.idleDeadline - tickNow)
+    ? Math.min(idleLimitMs, Math.max(0, d.idleDeadline - renderNow))
     : idleLimitMs;
   const timerPct = isBidClock
     ? Math.max(0, Math.min(100, (msLeft / bidLimitMs) * 100))
@@ -732,6 +733,7 @@ function AuctionGameInner() {
   const bidLockTimerRef = useRef(null);
   const malletLockRef = useRef({ key: null, minUntil: 0 });
   const pendingPostHammerRef = useRef({ timerId: null, state: null, teamId: null });
+  const bidAnchorRef = useRef({ key: null, deadline: null });
   const versionRef = useRef(state?.version || 0);
   const initialSyncDoneRef = useRef(false);
   const mutatingRef = useRef(false);
@@ -1145,6 +1147,7 @@ function AuctionGameInner() {
   function resetClientSyncRefs() {
     clearPendingHammerHold();
     clearBidLock();
+    bidAnchorRef.current = { key: null, deadline: null };
     versionRef.current = 0;
     lastOutcomeKeyRef.current = null;
     lastSeenOutcomeLotRef.current = 0;
@@ -1179,9 +1182,48 @@ function AuctionGameInner() {
       return null;
     };
 
+    const roundBidMs = (next.rules?.bidTimerSeconds || (Number(next.round) >= 2 ? 6 : 10)) * 1000;
+    const bidAdvanced = Boolean(
+      prevState?.phase === 'AUCTION' &&
+      next.phase === 'AUCTION' &&
+      !lotSwitched &&
+      !next.paused &&
+      Number(next.bidCount || 0) > Number(prevState?.bidCount || 0) &&
+      next.timerEndsAt
+    );
+    const bidKey = next.phase === 'AUCTION' && next.timerEndsAt && !next.paused
+      ? `${next.round}-${next.lotNumber}-${next.bidCount || 0}`
+      : null;
+
+    let resolvedBidDeadline = null;
+    if (bidKey) {
+      if (bidAnchorRef.current.key === bidKey && bidAnchorRef.current.deadline) {
+        const candidate = calcDeadline(next.timerMsLeft, next.timerEndsAt);
+        // Only adjust an already-anchored deadline if drift > 1.5s (e.g. unpause or clock recovery)
+        if (candidate && Math.abs(candidate - bidAnchorRef.current.deadline) > 1500) {
+          resolvedBidDeadline = candidate;
+          bidAnchorRef.current = { key: bidKey, deadline: resolvedBidDeadline };
+        } else {
+          resolvedBidDeadline = bidAnchorRef.current.deadline;
+        }
+      } else if (bidAdvanced) {
+        const serverLeft = next.timerMsLeft;
+        const freshBidLeft = serverLeft != null
+          ? (serverLeft >= roundBidMs - 1500 ? roundBidMs : serverLeft)
+          : roundBidMs;
+        resolvedBidDeadline = recvNow + Math.max(0, freshBidLeft - holdElapsed);
+        bidAnchorRef.current = { key: bidKey, deadline: resolvedBidDeadline };
+      } else {
+        resolvedBidDeadline = calcDeadline(next.timerMsLeft, next.timerEndsAt);
+        bidAnchorRef.current = { key: bidKey, deadline: resolvedBidDeadline };
+      }
+    } else {
+      bidAnchorRef.current = { key: null, deadline: null };
+    }
+
     deadlinesRef.current = {
       startingDeadline: calcDeadline(next.startingMsLeft, next.startingEndsAt),
-      bidDeadline: calcDeadline(next.timerMsLeft, next.timerEndsAt),
+      bidDeadline: resolvedBidDeadline,
       idleDeadline: calcDeadline(next.idleMsLeft, next.idleEndsAt),
       lotResultDeadline: calcDeadline(next.lotResultMsLeft, next.lotResultEndsAt),
       roleDeadline: calcDeadline(next.roleSelectionMsLeft, next.roleSelectionEndsAt),
