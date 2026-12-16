@@ -13,7 +13,7 @@ import './index.css';
 const Home = React.lazy(() => import('./pages/Home'));
 const Works = React.lazy(() => import('./pages/Works'));
 const Contact = React.lazy(() => import('./pages/Contact'));
-const AuctionGame = React.lazy(() => import('./pages/AuctionGame'));
+const AuctionGame = React.lazy(() => import('./pages/AuctionGameShell'));
 
 // Admin Pages
 const AdminLayout = React.lazy(() => import('./components/admin/AdminLayout'));

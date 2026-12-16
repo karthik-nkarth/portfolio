@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AUCTION_APP_VERSION as APP_VERSION } from '../../auction/version.js';
+import { AUCTION_APP_VERSION as APP_VERSION, AUCTION_APP_VERSION } from '../../auction/version.js';
+
+export { AUCTION_APP_VERSION };
 import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
 import TournamentSimModal from '../components/TournamentSimModal';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
@@ -668,41 +670,42 @@ class AuctionErrorBoundary extends React.Component {
   }
 }
 
-function AuctionGameInner() {
-  const [state, setState] = useState(() => loadSavedSnapshot());
-  const [teamId, setTeamId] = useState(() => localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || null);
-  const [roomId, setRoomId] = useState(() => localStorage.getItem('ipl_room_id') || sessionStorage.getItem('ipl_room_id') || null);
+function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServerVersionSeen = null, onApplyUiUpdate = null }) {
+  const sameSwappedVersion = Boolean(initialBridge?.swappedFromVersion && initialBridge.swappedFromVersion === APP_VERSION);
+  const [state, setState] = useState(() => initialBridge?.state ?? loadSavedSnapshot());
+  const [teamId, setTeamId] = useState(() => initialBridge?.teamId ?? (localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || null));
+  const [roomId, setRoomId] = useState(() => initialBridge?.roomId ?? (localStorage.getItem('ipl_room_id') || sessionStorage.getItem('ipl_room_id') || null));
   const [reconnecting, setReconnecting] = useState(false);
   const [quotaPaused, setQuotaPaused] = useState(false);
   const [lobbyErr, setLobbyErr] = useState('');
-  const [hostName, setHostName] = useState('');
-  const [joinRoomId, setJoinRoomId] = useState('');
-  const [joinPin, setJoinPin] = useState('');
-  const [joinName, setJoinName] = useState('');
-  const [spectateMode, setSpectateMode] = useState(false);
+  const [hostName, setHostName] = useState(() => initialBridge?.hostName ?? '');
+  const [joinRoomId, setJoinRoomId] = useState(() => initialBridge?.joinRoomId ?? '');
+  const [joinPin, setJoinPin] = useState(() => initialBridge?.joinPin ?? '');
+  const [joinName, setJoinName] = useState(() => initialBridge?.joinName ?? '');
+  const [spectateMode, setSpectateMode] = useState(() => initialBridge?.spectateMode ?? false);
   const [landingErr, setLandingErr] = useState('');
   const [bidErr, setBidErr] = useState('');
   const [roleErr, setRoleErr] = useState('');
-  const [modalTeamId, setModalTeamId] = useState(null);
+  const [modalTeamId, setModalTeamId] = useState(() => initialBridge?.modalTeamId ?? null);
   const [inspectedPlayer, setInspectedPlayer] = useState(null);
   const [inspectedMetric, setInspectedMetric] = useState(null);
-  const [pingMs, setPingMs] = useState(null);
+  const [pingMs, setPingMs] = useState(() => initialBridge?.rttMs || null);
   const [showQuitModal, setShowQuitModal] = useState(false);
   const [quitArmed, setQuitArmed] = useState(false);
   const [skipArmed, setSkipArmed] = useState(false);
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => initialBridge?.soundOn ?? true);
   const [copied, setCopied] = useState(false);
   const [verdictCopied, setVerdictCopied] = useState(false);
-  const [expandedVerdictTeams, setExpandedVerdictTeams] = useState({});
-  const [tourneyModalTab, setTourneyModalTab] = useState(null);
+  const [expandedVerdictTeams, setExpandedVerdictTeams] = useState(() => initialBridge?.expandedVerdictTeams ?? {});
+  const [tourneyModalTab, setTourneyModalTab] = useState(() => initialBridge?.tourneyModalTab ?? null);
   const [isSyncingBid, setIsSyncingBid] = useState(false);
   const [optimisticBid, setOptimisticBid] = useState(null);
   const [bidLockInfo, setBidLockInfo] = useState(null);
   const [missedHammerToast, setMissedHammerToast] = useState(null);
-  const [liveAppVersion, setLiveAppVersion] = useState(APP_VERSION);
-  const [liveStatsMap, setLiveStatsMap] = useState({});
-  const [cardImgMap, setCardImgMap] = useState({});
-  const [rolesDraft, setRolesDraft] = useState({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
+  const liveAppVersion = APP_VERSION;
+  const [liveStatsMap, setLiveStatsMap] = useState(() => (sameSwappedVersion && initialBridge?.liveStatsMap ? initialBridge.liveStatsMap : {}));
+  const [cardImgMap, setCardImgMap] = useState(() => initialBridge?.cardImgMap ?? {});
+  const [rolesDraft, setRolesDraft] = useState(() => initialBridge?.rolesDraft ?? { captainId: '', wicketkeeperId: '', impactPlayerId: '' });
 
   const audioRef = useRef(null);
   const confettiRef = useRef(null);
@@ -710,7 +713,12 @@ function AuctionGameInner() {
   const isDesktopArena = useIsDesktopArena();
   const liveVersionRef = useRef(APP_VERSION);
   const pendingVersionRef = useRef(null);
-  const lastVerCheckLotRef = useRef(0);
+  const lastVerCheckLotRef = useRef(initialBridge?.lastVerCheckLot ?? 0);
+  const roomIdRef = useRef(roomId);
+  roomIdRef.current = roomId;
+  const teamIdRef = useRef(teamId);
+  teamIdRef.current = teamId;
+  const uiSwapInProgressRef = useRef(false);
 
   useEffect(() => {
     const prevTitle = document.title;
@@ -719,41 +727,85 @@ function AuctionGameInner() {
       document.title = prevTitle;
     };
   }, []);
-  const cardStashRef = useRef(new Map());
+  const cardStashRef = useRef(sameSwappedVersion && Array.isArray(initialBridge?.cardStashEntries) ? new Map(initialBridge.cardStashEntries) : new Map());
   const cardFetchInFlightRef = useRef(new Set());
   const preloadedImgRef = useRef(new Map());
-  const readySentRef = useRef(false);
-  const lastSeenOutcomeLotRef = useRef(0);
+  const readySentRef = useRef(Boolean(initialBridge?.readySent));
+  const lastSeenOutcomeLotRef = useRef(initialBridge?.lastSeenOutcomeLot ?? 0);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const lastLotKeyRef = useRef(null);
-  const lastBidCountRef = useRef(0);
-  const lastLeaderRef = useRef(null);
-  const lastOutcomeKeyRef = useRef(null);
+  const lastLotKeyRef = useRef(initialBridge?.lastLotKey ?? null);
+  const lastBidCountRef = useRef(initialBridge?.lastBidCount ?? 0);
+  const lastLeaderRef = useRef(initialBridge?.lastLeader ?? null);
+  const lastOutcomeKeyRef = useRef(initialBridge?.lastOutcomeKey ?? null);
   const bidLockTimerRef = useRef(null);
-  const malletLockRef = useRef({ key: null, minUntil: 0 });
+  const malletLockRef = useRef(initialBridge?.malletLock ? { ...initialBridge.malletLock } : { key: null, minUntil: 0 });
   const pendingPostHammerRef = useRef({ timerId: null, state: null, teamId: null });
-  const bidAnchorRef = useRef({ key: null, deadline: null });
-  const versionRef = useRef(state?.version || 0);
-  const initialSyncDoneRef = useRef(false);
+  const bidAnchorRef = useRef(initialBridge?.bidAnchor ? { ...initialBridge.bidAnchor } : { key: null, deadline: null });
+  const versionRef = useRef(initialBridge?.roomVersion ?? state?.version ?? 0);
+  const initialSyncDoneRef = useRef(Boolean(initialBridge?.initialSyncDone));
   const mutatingRef = useRef(false);
   const snapshotTimerRef = useRef(null);
-  const serverOffsetRef = useRef(0);
-  const minRttRef = useRef(99999);
-  const rttMsRef = useRef(0);
+  const serverOffsetRef = useRef(initialBridge?.serverOffsetMs ?? 0);
+  const minRttRef = useRef(initialBridge?.minRttMs ?? 99999);
+  const rttMsRef = useRef(initialBridge?.rttMs ?? 0);
   const guardActiveRef = useRef(false);
   const skipArmTimerRef = useRef(null);
   const teamSecretRef = useRef(
-    (typeof window !== 'undefined' && (localStorage.getItem('ipl_team_secret') || sessionStorage.getItem('ipl_team_secret'))) || ''
+    initialBridge?.secretToken ||
+    (typeof window !== 'undefined' && (localStorage.getItem('ipl_team_secret') || sessionStorage.getItem('ipl_team_secret'))) ||
+    ''
   );
-  const deadlinesRef = useRef({
-    startingDeadline: null,
-    bidDeadline: null,
-    idleDeadline: null,
-    lotResultDeadline: null,
-    roleDeadline: null,
-    expiresDeadline: null
-  });
+  const deadlinesRef = useRef(
+    initialBridge?.deadlines
+      ? { ...initialBridge.deadlines }
+      : {
+          startingDeadline: null,
+          bidDeadline: null,
+          idleDeadline: null,
+          lotResultDeadline: null,
+          roleDeadline: null,
+          expiresDeadline: null
+        }
+  );
+
+  if (readBridgeRef) {
+    readBridgeRef.current = () => ({
+      swappedFromVersion: APP_VERSION,
+      state: stateRef.current,
+      roomId: roomIdRef.current,
+      teamId: teamIdRef.current,
+      secretToken: teamSecretRef.current,
+      hostName,
+      joinRoomId,
+      joinPin,
+      joinName,
+      spectateMode,
+      soundOn,
+      modalTeamId,
+      expandedVerdictTeams,
+      tourneyModalTab,
+      rolesDraft,
+      liveStatsMap,
+      cardImgMap,
+      cardStashEntries: Array.from(cardStashRef.current.entries()),
+      readySent: readySentRef.current,
+      lastVerCheckLot: lastVerCheckLotRef.current,
+      lastSeenOutcomeLot: lastSeenOutcomeLotRef.current,
+      lastLotKey: lastLotKeyRef.current,
+      lastBidCount: lastBidCountRef.current,
+      lastLeader: lastLeaderRef.current,
+      lastOutcomeKey: lastOutcomeKeyRef.current,
+      malletLock: { ...malletLockRef.current },
+      bidAnchor: { ...bidAnchorRef.current },
+      deadlines: { ...deadlinesRef.current },
+      roomVersion: versionRef.current,
+      initialSyncDone: initialSyncDoneRef.current,
+      serverOffsetMs: serverOffsetRef.current,
+      minRttMs: minRttRef.current,
+      rttMs: rttMsRef.current
+    });
+  }
 
   function syncClock(serverNow, reqStartMs, reqEndMs) {
     const rtt = Math.max(1, reqEndMs - reqStartMs);
@@ -1010,20 +1062,33 @@ function AuctionGameInner() {
     }, 1560);
   }
 
+  function triggerUiHotSwap(ver) {
+    if (!ver || ver === APP_VERSION || uiSwapInProgressRef.current) return;
+    if (typeof onApplyUiUpdate !== 'function') return;
+    uiSwapInProgressRef.current = true;
+    onApplyUiUpdate(ver)
+      .then((swapped) => {
+        if (!swapped) uiSwapInProgressRef.current = false;
+      })
+      .catch(() => {
+        uiSwapInProgressRef.current = false;
+      });
+  }
+
   function checkServerAppVersion(ver, applyImmediately = false) {
     if (!ver) return;
-    if (ver === liveVersionRef.current) {
+    if (ver === APP_VERSION) {
       if (pendingVersionRef.current === ver) pendingVersionRef.current = null;
       return;
     }
+    pendingVersionRef.current = ver;
+    if (typeof onServerVersionSeen === 'function') {
+      onServerVersionSeen(ver);
+    }
     const curPhase = stateRef.current?.phase;
-    const canActivateNow = applyImmediately || !curPhase || ['LOBBY', 'ROLE_SELECTION', 'ANALYZED'].includes(curPhase);
-    if (canActivateNow) {
-      pendingVersionRef.current = null;
-      liveVersionRef.current = ver;
-      setLiveAppVersion(ver);
-    } else {
-      pendingVersionRef.current = ver;
+    const canSwapNow = applyImmediately || !curPhase || ['LOBBY', 'PRE_START', 'ROLE_SELECTION', 'ANALYZED'].includes(curPhase);
+    if (canSwapNow) {
+      triggerUiHotSwap(ver);
     }
   }
 
@@ -1163,12 +1228,7 @@ function AuctionGameInner() {
     const phaseSwitched = Boolean(next.phase && next.phase !== prevState?.phase);
     const lotSwitched = Boolean(next.lotNumber && next.lotNumber !== prevState?.lotNumber);
 
-    if ((lotSwitched || playerSwitched || phaseSwitched) && pendingVersionRef.current) {
-      const nextVer = pendingVersionRef.current;
-      pendingVersionRef.current = null;
-      liveVersionRef.current = nextVer;
-      setLiveAppVersion(nextVer);
-    }
+    const swapPendingVer = (lotSwitched || playerSwitched || phaseSwitched) ? pendingVersionRef.current : null;
 
     versionRef.current = Math.max(versionRef.current, next.version || 0);
 
@@ -1288,6 +1348,7 @@ function AuctionGameInner() {
     setReconnecting(false);
     saveSnapshot(next);
     if (nextTeamId) {
+      teamIdRef.current = nextTeamId;
       setTeamId(nextTeamId);
       localStorage.setItem('ipl_team_id', nextTeamId);
     }
@@ -1298,8 +1359,12 @@ function AuctionGameInner() {
       } catch {}
     }
     if (next.roomId) {
+      roomIdRef.current = next.roomId;
       setRoomId(next.roomId);
       localStorage.setItem('ipl_room_id', next.roomId);
+    }
+    if (swapPendingVer && next.phase !== 'LOT_RESULT') {
+      triggerUiHotSwap(swapPendingVer);
     }
   }
 
@@ -1449,13 +1514,14 @@ function AuctionGameInner() {
       if (document.visibilityState === 'visible') pingVersion();
     };
     document.addEventListener('visibilitychange', onVis);
-    const id = !state || state?.phase === 'LOBBY' ? setInterval(pingVersion, 20000) : null;
+    const shouldPollVersion = !state || state?.phase !== 'AUCTION';
+    const id = shouldPollVersion ? setInterval(pingVersion, 15000) : null;
     return () => {
       alive = false;
       document.removeEventListener('visibilitychange', onVis);
       if (id) clearInterval(id);
     };
-  }, [Boolean(state), state?.phase === 'LOBBY']);
+  }, [Boolean(state), state?.phase]);
 
   // Auto-quit finished results view strictly 15 minutes after results are shown & notify backend cleanup
   useEffect(() => {
@@ -3601,10 +3667,10 @@ function AuctionGameInner() {
   );
 }
 
-export default function AuctionGame() {
+export default function AuctionGame(props) {
   return (
     <AuctionErrorBoundary>
-      <AuctionGameInner />
+      <AuctionGameInner {...props} />
     </AuctionErrorBoundary>
   );
 }
