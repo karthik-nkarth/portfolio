@@ -4,6 +4,12 @@ import { AUCTION_APP_VERSION as APP_VERSION, AUCTION_APP_VERSION } from '../../a
 export { AUCTION_APP_VERSION };
 import { CollectorTriviaCard, MobileTeamsBench, RoundTablePodsColumn } from '../components/AuctionHorseshoe';
 import TournamentSimModal from '../components/TournamentSimModal';
+import {
+  AuctionAuthView,
+  AuctionProfileModal,
+  AuctionProfilePill,
+  AuctionRankBadge
+} from '../components/AuctionAccountUI';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
@@ -168,6 +174,16 @@ function renderPlayerStatGrid(player, stats, extraClass = '') {
           <strong>{box.value}</strong>
         </div>
       ))}
+      {showProfileModal && (
+        <AuctionProfileModal
+          user={authUser}
+          authToken={authToken}
+          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }
@@ -495,6 +511,16 @@ function RoleCountdownPill({ roleDeadline, paused, pauseReason = 'HOST', frozenR
     <div className={`ag-role-timer ${roleUrgent ? 'is-urgent' : ''}`}>
       <span>⏱ Auto-Random in</span>
       <strong>{formatClock(roleMsLeft)}</strong>
+      {showProfileModal && (
+        <AuctionProfileModal
+          user={authUser}
+          authToken={authToken}
+          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }
@@ -510,6 +536,16 @@ function VerdictExpiryPill({ expiresDeadline }) {
   return (
     <div className="ag-verdict-score-pill" style={{ background: 'rgba(15, 23, 42, 0.78)', borderColor: 'rgba(148, 163, 184, 0.3)', color: '#cbd5e1' }}>
       Auto-clears in {formatClock(Math.max(0, expiresDeadline - nowMs))}
+      {showProfileModal && (
+        <AuctionProfileModal
+          user={authUser}
+          authToken={authToken}
+          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }
@@ -545,6 +581,16 @@ function PreStartCountdownPill({ startingDeadline, readyCount, totalCount, pause
     <div className="ag-prestart-clock is-counting">
       <span>🚀 All Players Inside! Starting in</span>
       <strong>{ms <= 150 ? 'GO!' : `${sec}...`}</strong>
+      {showProfileModal && (
+        <AuctionProfileModal
+          user={authUser}
+          authToken={authToken}
+          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }
@@ -562,6 +608,16 @@ function AvatarIcon({ color, isHost, label }) {
             <path d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z" />
           )}
         </svg>
+      )}
+      {showProfileModal && (
+        <AuctionProfileModal
+          user={authUser}
+          authToken={authToken}
+          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
       )}
     </div>
   );
@@ -626,6 +682,35 @@ function WoodMalletSvg() {
   );
 }
 
+function loadSavedAuth() {
+  try {
+    const token = localStorage.getItem('ipl_auth_token') || '';
+    const rawUser = localStorage.getItem('ipl_auth_user');
+    const user = rawUser ? JSON.parse(rawUser) : null;
+    if (token && user?.emailKey) return { token, user };
+  } catch {}
+  return { token: '', user: null };
+}
+
+function saveAuthStorage(user, token) {
+  try {
+    if (user) localStorage.setItem('ipl_auth_user', JSON.stringify(user));
+    else localStorage.removeItem('ipl_auth_user');
+    if (token !== undefined) {
+      if (token) localStorage.setItem('ipl_auth_token', token);
+      else localStorage.removeItem('ipl_auth_token');
+    }
+  } catch {}
+}
+
+function getResetTokenFromUrl() {
+  try {
+    return new URLSearchParams(window.location.search).get('resetToken') || '';
+  } catch {
+    return '';
+  }
+}
+
 function loadSavedSnapshot() {
   try {
     const raw = localStorage.getItem('ipl_room_snapshot');
@@ -672,6 +757,11 @@ class AuctionErrorBoundary extends React.Component {
 
 function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServerVersionSeen = null, onApplyUiUpdate = null }) {
   const sameSwappedVersion = Boolean(initialBridge?.swappedFromVersion && initialBridge.swappedFromVersion === APP_VERSION);
+  const savedAuthInit = initialBridge ? { token: initialBridge.authToken || '', user: initialBridge.authUser || null } : loadSavedAuth();
+  const [authToken, setAuthToken] = useState(() => savedAuthInit.token);
+  const [authUser, setAuthUser] = useState(() => savedAuthInit.user);
+  const [resetToken, setResetToken] = useState(() => initialBridge?.resetToken ?? getResetTokenFromUrl());
+  const [showProfileModal, setShowProfileModal] = useState(() => Boolean(initialBridge?.showProfileModal));
   const [state, setState] = useState(() => initialBridge?.state ?? loadSavedSnapshot());
   const [teamId, setTeamId] = useState(() => initialBridge?.teamId ?? (localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || null));
   const [roomId, setRoomId] = useState(() => initialBridge?.roomId ?? (localStorage.getItem('ipl_room_id') || sessionStorage.getItem('ipl_room_id') || null));
@@ -718,6 +808,10 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   roomIdRef.current = roomId;
   const teamIdRef = useRef(teamId);
   teamIdRef.current = teamId;
+  const authTokenRef = useRef(authToken);
+  authTokenRef.current = authToken;
+  const authUserRef = useRef(authUser);
+  authUserRef.current = authUser;
   const uiSwapInProgressRef = useRef(false);
 
   useEffect(() => {
@@ -772,6 +866,10 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   if (readBridgeRef) {
     readBridgeRef.current = () => ({
       swappedFromVersion: APP_VERSION,
+      authToken: authTokenRef.current,
+      authUser: authUserRef.current,
+      resetToken,
+      showProfileModal,
       state: stateRef.current,
       roomId: roomIdRef.current,
       teamId: teamIdRef.current,
@@ -1092,6 +1190,68 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     }
   }
 
+  function handleAuthSuccess(nextUser, nextToken) {
+    setAuthUser(nextUser);
+    if (nextToken) {
+      setAuthToken(nextToken);
+      authTokenRef.current = nextToken;
+      saveAuthStorage(nextUser, nextToken);
+    } else {
+      saveAuthStorage(nextUser);
+    }
+    setLandingErr('');
+  }
+
+  async function refreshAuthUser() {
+    try {
+      const hdrs = authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {};
+      const res = await fetch('/api/auction/auth/me', {
+        cache: 'no-store',
+        credentials: 'include',
+        headers: hdrs
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok && data.user) {
+        handleAuthSuccess(data.user, null);
+      } else if (res.status === 401 || data?.authRequired) {
+        setAuthUser(null);
+        setAuthToken('');
+        authTokenRef.current = '';
+        saveAuthStorage(null, '');
+      }
+    } catch {}
+  }
+
+  async function handleLogout() {
+    try {
+      await fetch('/api/auction/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {}
+    setShowProfileModal(false);
+    setAuthUser(null);
+    setAuthToken('');
+    authTokenRef.current = '';
+    saveAuthStorage(null, '');
+    clearSavedGame();
+    resetClientSyncRefs();
+    setState(null);
+    setRoomId(null);
+    setTeamId(null);
+  }
+
+  useEffect(() => {
+    if (!initialBridge) {
+      refreshAuthUser();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (state?.phase !== 'ANALYZED' || !authTokenRef.current) return;
+    const t = setTimeout(() => {
+      refreshAuthUser();
+    }, 550);
+    return () => clearTimeout(t);
+  }, [state?.phase === 'ANALYZED', state?.roomId]);
+
   async function apiPost(path, body) {
     const t0 = Date.now();
     const payload = { ...(body || {}) };
@@ -1101,13 +1261,24 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     if (payload.clientVersion === undefined) {
       payload.clientVersion = liveVersionRef.current;
     }
+    const headers = { 'Content-Type': 'application/json' };
+    if (authTokenRef.current) {
+      headers.Authorization = `Bearer ${authTokenRef.current}`;
+    }
     const res = await fetch(`/api/auction${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
+      credentials: 'include',
       body: JSON.stringify(payload)
     });
     const data = await res.json();
     const t1 = Date.now();
+    if (res.status === 401 || data?.authRequired) {
+      setAuthUser(null);
+      setAuthToken('');
+      authTokenRef.current = '';
+      saveAuthStorage(null, '');
+    }
     checkServerAppVersion(data?.appVersion || data?.state?.appVersion);
     if (data?.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
     return data;
@@ -2094,7 +2265,8 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
 
   async function handleCreate(e) {
     e.preventDefault();
-    const res = await apiPost('/create', { hostName });
+    setLandingErr('');
+    const res = await apiPost('/create', { hostName: authUser?.teamName || hostName });
     if (!res.ok) return setLandingErr(res.error);
     resetClientSyncRefs();
     applyNewState(res.state, res.teamId, true, res.secretToken || null);
@@ -2102,6 +2274,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
 
   async function handleJoin(e) {
     e.preventDefault();
+    setLandingErr('');
     let savedToken = '';
     try {
       savedToken = localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || '';
@@ -2109,7 +2282,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     const res = await apiPost('/join', {
       roomId: joinRoomId,
       password: joinPin,
-      teamName: joinName,
+      teamName: authUser?.teamName || joinName,
       reconnectToken: savedToken,
       spectate: spectateMode
     });
@@ -2282,10 +2455,32 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     } else applyNewState(res.state, null, true);
   }
 
+  if (resetToken || !authUser) {
+    return (
+      <AuctionAuthView
+        initialResetToken={resetToken}
+        liveAppVersion={liveAppVersion}
+        onLoggedIn={handleAuthSuccess}
+        onClearResetToken={() => {
+          setResetToken('');
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('resetToken');
+            window.history.replaceState({}, '', url.pathname + url.search);
+          } catch {}
+        }}
+      />
+    );
+  }
+
   if (!state) {
     return (
       <div className="ag-root">
         <div className="ag-landing">
+          <div className="ag-landing-topbar">
+            <AuctionProfilePill user={authUser} onOpen={() => setShowProfileModal(true)} />
+          </div>
+
           <header className="ag-hero">
             <div className="ag-hero-pill">LIVE MULTIPLAYER • PRIME ERA EDITION</div>
             <h1>IPL PRIME <span className="ag-gold-text">AUCTION</span></h1>
@@ -2302,8 +2497,11 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
               <p className="ag-muted">Generates a random 4-digit Room ID and 4-digit Password for your friends.</p>
               <form className="ag-stack" onSubmit={handleCreate}>
                 <div>
-                  <label className="ag-label" htmlFor="agHost">Your Team / Manager Name</label>
-                  <input id="agHost" maxLength={22} value={hostName} onChange={(e) => setHostName(e.target.value)} placeholder="e.g. Mumbai Mavericks" required />
+                  <span className="ag-label">Your Profile Team Name</span>
+                  <div className="ag-locked-team-box">
+                    <strong>{authUser.teamName}</strong>
+                    <span>Locked from profile (100 coins to rename)</span>
+                  </div>
                 </div>
                 <button type="submit" className="ag-btn ag-btn-gold ag-btn-lg">Create Room</button>
               </form>
@@ -2325,15 +2523,11 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                   </div>
                 </div>
                 <div>
-                  <label className="ag-label" htmlFor="agTeam">Your Team / Manager Name</label>
-                  <input
-                    id="agTeam"
-                    maxLength={22}
-                    value={joinName}
-                    onChange={(e) => setJoinName(e.target.value)}
-                    placeholder={spectateMode ? 'Optional in Spectate mode' : 'e.g. Royal Challengers'}
-                    required={!spectateMode}
-                  />
+                  <span className="ag-label">Your Profile Team Name</span>
+                  <div className="ag-locked-team-box">
+                    <strong>{authUser.teamName}</strong>
+                    <span>{spectateMode ? 'Joining as Spectator' : 'Locked from profile'}</span>
+                  </div>
                 </div>
                 <label className="ag-spectate-check">
                   <input
@@ -2364,6 +2558,16 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
         <div className="ag-bottom-left">
           <span className="ag-version-pill">{liveAppVersion}</span>
         </div>
+        {showProfileModal && (
+          <AuctionProfileModal
+            user={authUser}
+            authToken={authToken}
+            inActiveRoom={false}
+            onClose={() => setShowProfileModal(false)}
+            onUserUpdated={handleAuthSuccess}
+            onLogout={handleLogout}
+          />
+        )}
       </div>
     );
   }
@@ -2466,6 +2670,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
             <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
               {soundOn ? '🔊' : '🔇'}
             </button>
+            <AuctionProfilePill user={authUser} onOpen={() => setShowProfileModal(true)} compact />
           </div>
         </div>
 
@@ -2540,6 +2745,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
           <button type="button" className="ag-icon-btn" onClick={() => setSoundOn((s) => !s)} title="Toggle Sound">
             {soundOn ? '🔊' : '🔇'}
           </button>
+          <AuctionProfilePill user={authUser} onOpen={() => setShowProfileModal(true)} />
         </div>
       </header>
 
@@ -2574,10 +2780,17 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                 }
                 return (
                   <div key={t.id} className="ag-slot">
-                    <AvatarIcon color={t.theme.color} isHost={t.isHost} />
+                    {t.avatarUrl ? (
+                      <span className="ag-avatar-circle" style={{ width: 34, height: 34 }}>
+                        <img src={t.avatarUrl} alt={t.name} />
+                      </span>
+                    ) : (
+                      <AvatarIcon color={t.theme.color} isHost={t.isHost} />
+                    )}
                     <div>
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span>{t.name} {t.id === teamId ? '(You)' : ''}</span>
+                        {t.badge && <AuctionRankBadge badge={t.badge} small />}
                       </div>
                       <div className="ag-muted-xs">
                         {t.isHost ? 'Room Host' : 'Manager'} • Online
@@ -3343,6 +3556,10 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                         <div>
                           <strong style={{ fontSize: '1.35rem', color: '#fbbf24', marginRight: 8 }}>#{t.rank}</strong>
                           <strong style={{ fontSize: '1.18rem', color: t.color }}>{t.teamName}</strong>
+                          {fullTeam?.badge && <span style={{ marginLeft: 8 }}><AuctionRankBadge badge={fullTeam.badge} small /></span>}
+                          {(t.coinsEarned || 0) > 0 && (
+                            <span className="ag-coin-pill" style={{ marginLeft: 8 }}>+{t.coinsEarned} 🪙</span>
+                          )}
                           {t.isWinner && <span className="ag-pill ag-pill-era" style={{ marginLeft: 8 }}>CHAMPION</span>}
                           {t.disqualified && <span className="ag-pill ag-pill-disq" style={{ marginLeft: 8 }}>DISQUALIFIED</span>}
                           {!t.disqualified && (t.penaltyPts || 0) < 0 && (
@@ -3663,6 +3880,16 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
           </div>
         );
       })()}
+      {showProfileModal && (
+        <AuctionProfileModal
+          user={authUser}
+          authToken={authToken}
+          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          onClose={() => setShowProfileModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }

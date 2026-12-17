@@ -1,0 +1,742 @@
+import React, { useEffect, useRef, useState } from 'react';
+
+export function getInitials(user) {
+  const f = String(user?.firstName || user?.teamName || 'P').trim().charAt(0);
+  const l = String(user?.lastName || '').trim().charAt(0);
+  return `${f}${l}`.toUpperCase() || 'P';
+}
+
+export function getAvatarSrc(user) {
+  if (!user?.hasAvatar || !user?.emailKey) return null;
+  return `/api/auction/avatar/${encodeURIComponent(user.emailKey)}?v=${user.avatarVersion || 0}`;
+}
+
+export function compressAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      return reject(new Error('Please select an image file (PNG, JPG, WebP).'));
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
+      img.onload = () => {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width || size, img.height || size);
+        const sx = Math.max(0, ((img.width || size) - minSide) / 2);
+        const sy = Math.max(0, ((img.height || size) - minSide) / 2);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        let dataUri = canvas.toDataURL('image/webp', 0.78);
+        if (!dataUri.startsWith('data:image/webp') || dataUri.length > 36000) {
+          dataUri = canvas.toDataURL('image/jpeg', 0.75);
+        }
+        if (dataUri.length > 42000) {
+          dataUri = canvas.toDataURL('image/jpeg', 0.55);
+        }
+        resolve(dataUri);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function AuctionRankBadge({ badge, small = false }) {
+  if (!badge?.label) return null;
+  return (
+    <span className={`ag-rank-badge is-${badge.tier || 'pro'} ${small ? 'is-sm' : ''}`}>
+      {badge.label}
+    </span>
+  );
+}
+
+export function AuctionProfilePill({ user, onOpen, compact = false }) {
+  if (!user) return null;
+  const avatarSrc = getAvatarSrc(user);
+  return (
+    <button
+      type="button"
+      className={`ag-profile-chip ${compact ? 'is-compact' : ''}`}
+      onClick={onOpen}
+      title={`${user.teamName} • ${user.coins} coins • Open Profile`}
+    >
+      <span className="ag-avatar-circle">
+        {avatarSrc ? <img src={avatarSrc} alt={user.teamName} /> : <span>{getInitials(user)}</span>}
+      </span>
+      <span className="ag-profile-chip-text">
+        <span className="ag-profile-chip-name">{user.teamName}</span>
+        {!compact && user.badge && <AuctionRankBadge badge={user.badge} small />}
+      </span>
+      <span className="ag-coin-pill">🪙 {user.coins ?? 0}</span>
+    </button>
+  );
+}
+
+export function AuctionAuthView({
+  initialResetToken = '',
+  liveAppVersion,
+  onLoggedIn,
+  onClearResetToken
+}) {
+  const [mode, setMode] = useState(initialResetToken ? 'reset' : 'login');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+
+  // Login state
+  const [loginId, setLoginId] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+
+  // Register state
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [teamName, setTeamName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPass, setRegPass] = useState('');
+
+  // OTP state
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpTeam, setOtpTeam] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+
+  // Forgot & Reset state
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [resetToken, setResetToken] = useState(initialResetToken || '');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+
+  useEffect(() => {
+    if (initialResetToken) {
+      setResetToken(initialResetToken);
+      setMode('reset');
+      setErr('');
+      setNotice('');
+    }
+  }, [initialResetToken]);
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setErr('');
+    setNotice('');
+  };
+
+  async function postAuth(path, body) {
+    const res = await fetch(`/api/auction/auth${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body || {})
+    });
+    return res.json().catch(() => ({ ok: false, error: 'Server returned an unexpected response.' }));
+  }
+
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const data = await postAuth('/login', { identifier: loginId, password: loginPass });
+      if (!data.ok) {
+        setErr(data.error || 'Login failed.');
+        return;
+      }
+      onLoggedIn(data.user, data.token);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRegisterSubmit(e) {
+    e.preventDefault();
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const data = await postAuth('/register', {
+        firstName,
+        lastName,
+        teamName,
+        email: regEmail,
+        password: regPass
+      });
+      if (!data.ok) {
+        setErr(data.error || 'Registration failed.');
+        return;
+      }
+      setOtpEmail(data.email || regEmail.trim().toLowerCase());
+      setOtpTeam(data.teamName || teamName.trim());
+      setOtpCode('');
+      setNotice(data.message || `A 4-digit OTP was sent to ${regEmail}.`);
+      setMode('otp');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOtpSubmit(e) {
+    e.preventDefault();
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const data = await postAuth('/verify-otp', { email: otpEmail, otp: otpCode });
+      if (!data.ok) {
+        setErr(data.error || 'OTP verification failed.');
+        return;
+      }
+      setNotice(data.message || 'Your request has been sent to the admin. Once approved, you shall be able to log in.');
+      setMode('pending');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForgotSubmit(e) {
+    e.preventDefault();
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const data = await postAuth('/forgot-password', { email: forgotEmail });
+      if (!data.ok) {
+        setErr(data.error || 'Could not send reset link.');
+        return;
+      }
+      setNotice(data.message || 'Reset link sent to your email.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetSubmit(e) {
+    e.preventDefault();
+    setErr('');
+    setNotice('');
+    if (!newPass) {
+      setErr('Please enter a new password.');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setErr('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = await postAuth('/reset-password', { token: resetToken, newPassword: newPass });
+      if (!data.ok) {
+        setErr(data.error || 'Could not reset password.');
+        return;
+      }
+      onClearResetToken?.();
+      setNotice(data.message || 'Password updated! You can now log in.');
+      setLoginPass('');
+      setMode('login');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ag-root">
+      <div className="ag-landing ag-auth-landing">
+        <header className="ag-hero">
+          <div className="ag-hero-pill">PRIVATE INVITE ARENA • PRIME ERA EDITION</div>
+          <h1>IPL PRIME <span className="ag-gold-text">AUCTION</span></h1>
+          <p className="ag-muted">
+            Sign in with your approved account to enter auction rooms, earn victory coins, and unlock Auctioneer rank badges.
+          </p>
+        </header>
+
+        <div className="ag-card ag-auth-panel">
+          {mode === 'login' && (
+            <>
+              <div className="ag-tag">PLAYER SIGN IN</div>
+              <h2 style={{ margin: '8px 0 4px' }}>Log In to Play</h2>
+              <p className="ag-muted-xs" style={{ marginBottom: 14 }}>
+                Use your registered Email (or Team Name) and Password.
+              </p>
+              <form className="ag-stack" onSubmit={handleLoginSubmit}>
+                <div>
+                  <label className="ag-label" htmlFor="agLoginId">Email or Team Name</label>
+                  <input
+                    id="agLoginId"
+                    value={loginId}
+                    onChange={(e) => setLoginId(e.target.value)}
+                    placeholder="you@example.com or Team Name"
+                    autoComplete="username"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="ag-label" htmlFor="agLoginPass">Password</label>
+                  <input
+                    id="agLoginPass"
+                    type="password"
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+                <div className="ag-auth-link-row">
+                  <button type="button" className="ag-text-link" onClick={() => switchMode('register')}>
+                    Create New User
+                  </button>
+                  <button type="button" className="ag-text-link is-cyan" onClick={() => switchMode('forgot')}>
+                    Forgot Password?
+                  </button>
+                </div>
+                <button type="submit" className="ag-btn ag-btn-gold ag-btn-lg" disabled={busy}>
+                  {busy ? 'Signing In...' : 'Log In'}
+                </button>
+              </form>
+            </>
+          )}
+
+          {mode === 'register' && (
+            <>
+              <div className="ag-tag ag-tag-cyan">NEW PLAYER</div>
+              <h2 style={{ margin: '8px 0 4px' }}>Create New User</h2>
+              <p className="ag-muted-xs" style={{ marginBottom: 14 }}>
+                After confirming your 4-digit email OTP, an approval request goes to the admin.
+              </p>
+              <form className="ag-stack" onSubmit={handleRegisterSubmit}>
+                <div className="ag-two-col">
+                  <div>
+                    <label className="ag-label" htmlFor="agFirst">First Name</label>
+                    <input
+                      id="agFirst"
+                      maxLength={30}
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                      placeholder="First name"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="ag-label" htmlFor="agLast">Last Name</label>
+                    <input
+                      id="agLast"
+                      maxLength={30}
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                      placeholder="Last name"
+                      required
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="ag-label" htmlFor="agRegTeam">Player Team Name (Your In-Game Username)</label>
+                  <input
+                    id="agRegTeam"
+                    maxLength={22}
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="e.g. Mumbai Mavericks"
+                    required
+                  />
+                  <div className="ag-muted-xs" style={{ marginTop: 4 }}>
+                    This is shown as your permanent Team Name in rooms (renaming later costs 100 coins).
+                  </div>
+                </div>
+                <div>
+                  <label className="ag-label" htmlFor="agRegEmail">Email Address</label>
+                  <input
+                    id="agRegEmail"
+                    type="email"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="ag-label" htmlFor="agRegPass">Create Password</label>
+                  <input
+                    id="agRegPass"
+                    type="password"
+                    value={regPass}
+                    onChange={(e) => setRegPass(e.target.value)}
+                    placeholder="Any password you like"
+                    autoComplete="new-password"
+                    required
+                  />
+                </div>
+                <div className="ag-auth-link-row">
+                  <button type="button" className="ag-text-link" onClick={() => switchMode('login')}>
+                    Back to Log In
+                  </button>
+                </div>
+                <button type="submit" className="ag-btn ag-btn-cyan ag-btn-lg" disabled={busy}>
+                  {busy ? 'Sending 4-Digit OTP...' : 'Register & Send OTP'}
+                </button>
+              </form>
+            </>
+          )}
+
+          {mode === 'otp' && (
+            <>
+              <div className="ag-tag ag-tag-cyan">EMAIL VERIFICATION</div>
+              <h2 style={{ margin: '8px 0 4px' }}>Enter 4-Digit OTP</h2>
+              <p className="ag-muted-xs" style={{ marginBottom: 14 }}>
+                We sent a 4-digit code to <strong>{otpEmail}</strong> for team <strong>{otpTeam}</strong>.
+              </p>
+              <form className="ag-stack" onSubmit={handleOtpSubmit}>
+                <div>
+                  <label className="ag-label" htmlFor="agOtp">4-Digit OTP Code</label>
+                  <input
+                    id="agOtp"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="0000"
+                    style={{ textAlign: 'center', fontSize: '1.4rem', letterSpacing: 10, fontFamily: 'ui-monospace, monospace' }}
+                    required
+                  />
+                </div>
+                <div className="ag-auth-link-row">
+                  <button type="button" className="ag-text-link" onClick={() => switchMode('register')}>
+                    Edit Details / Resend
+                  </button>
+                  <button type="button" className="ag-text-link is-cyan" onClick={() => switchMode('login')}>
+                    Log In
+                  </button>
+                </div>
+                <button type="submit" className="ag-btn ag-btn-gold ag-btn-lg" disabled={busy || otpCode.length !== 4}>
+                  {busy ? 'Verifying...' : 'Verify OTP'}
+                </button>
+              </form>
+            </>
+          )}
+
+          {mode === 'pending' && (
+            <div style={{ textAlign: 'center', padding: '12px 4px' }}>
+              <div className="ag-tag" style={{ marginBottom: 10 }}>APPROVAL PENDING</div>
+              <h2 style={{ margin: '6px 0 10px', color: '#4ade80' }}>Email Verified</h2>
+              <p className="ag-muted" style={{ marginBottom: 18 }}>
+                {notice || 'Your request has been sent to the admin. Once approved, you shall be able to log in.'}
+              </p>
+              <button type="button" className="ag-btn ag-btn-gold ag-btn-lg" onClick={() => switchMode('login')}>
+                Go to Log In
+              </button>
+            </div>
+          )}
+
+          {mode === 'forgot' && (
+            <>
+              <div className="ag-tag ag-tag-cyan">PASSWORD RECOVERY</div>
+              <h2 style={{ margin: '8px 0 4px' }}>Forgot Password</h2>
+              <p className="ag-muted-xs" style={{ marginBottom: 14 }}>
+                Enter your registered email and we will send you a password reset link.
+              </p>
+              <form className="ag-stack" onSubmit={handleForgotSubmit}>
+                <div>
+                  <label className="ag-label" htmlFor="agForgotEmail">Email Address</label>
+                  <input
+                    id="agForgotEmail"
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </div>
+                <div className="ag-auth-link-row">
+                  <button type="button" className="ag-text-link" onClick={() => switchMode('login')}>
+                    Back to Log In
+                  </button>
+                </div>
+                <button type="submit" className="ag-btn ag-btn-cyan ag-btn-lg" disabled={busy}>
+                  {busy ? 'Sending Link...' : 'Send Reset Link'}
+                </button>
+              </form>
+            </>
+          )}
+
+          {mode === 'reset' && (
+            <>
+              <div className="ag-tag">SET NEW PASSWORD</div>
+              <h2 style={{ margin: '8px 0 4px' }}>Reset Password</h2>
+              <p className="ag-muted-xs" style={{ marginBottom: 14 }}>
+                Choose a new password for your Auction Game account.
+              </p>
+              <form className="ag-stack" onSubmit={handleResetSubmit}>
+                <div>
+                  <label className="ag-label" htmlFor="agResetNew">New Password</label>
+                  <input
+                    id="agResetNew"
+                    type="password"
+                    value={newPass}
+                    onChange={(e) => setNewPass(e.target.value)}
+                    placeholder="Enter new password"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="ag-label" htmlFor="agResetConf">Confirm Password</label>
+                  <input
+                    id="agResetConf"
+                    type="password"
+                    value={confirmPass}
+                    onChange={(e) => setConfirmPass(e.target.value)}
+                    placeholder="Re-enter new password"
+                    required
+                  />
+                </div>
+                <button type="submit" className="ag-btn ag-btn-gold ag-btn-lg" disabled={busy}>
+                  {busy ? 'Updating...' : 'Save New Password'}
+                </button>
+              </form>
+            </>
+          )}
+
+          {err && <div className="ag-error" style={{ marginTop: 12 }}>{err}</div>}
+          {notice && mode !== 'pending' && (
+            <div className="ag-notice-ok" style={{ marginTop: 12 }}>{notice}</div>
+          )}
+        </div>
+      </div>
+      <div className="ag-bottom-left">
+        <span className="ag-version-pill">{liveAppVersion}</span>
+      </div>
+    </div>
+  );
+}
+
+export function AuctionProfileModal({
+  user,
+  authToken,
+  inActiveRoom = false,
+  onClose,
+  onUserUpdated,
+  onLogout
+}) {
+  const [firstName, setFirstName] = useState(user?.firstName || '');
+  const [lastName, setLastName] = useState(user?.lastName || '');
+  const [teamName, setTeamName] = useState(user?.teamName || '');
+  const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+  const fileRef = useRef(null);
+
+  if (!user) return null;
+  const avatarSrc = getAvatarSrc(user);
+  const stats = user.stats || {};
+  const gamesPlayed = Number(stats.gamesPlayed || 0);
+  const coins = Number(user.coins || 0);
+  const wantsTeamRename = teamName.trim() !== user.teamName;
+  const lacksCoins = wantsTeamRename && coins < 100;
+
+  async function handleAvatarPick(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErr('');
+    setNotice('');
+    setAvatarBusy(true);
+    try {
+      const dataUri = await compressAvatarFile(file);
+      const res = await fetch('/api/auction/profile/avatar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        credentials: 'include',
+        body: JSON.stringify({ dataUri })
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Failed to upload photo.' }));
+      if (!data.ok) {
+        setErr(data.error || 'Could not update profile photo.');
+        return;
+      }
+      onUserUpdated?.(data.user, null);
+      setNotice('Profile photo updated.');
+    } catch (uploadErr) {
+      setErr(uploadErr?.message || 'Failed to compress image.');
+    } finally {
+      setAvatarBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  async function handleSaveProfile(e) {
+    e.preventDefault();
+    setErr('');
+    setNotice('');
+    if (lacksCoins) {
+      setErr(`You need at least 100 coins to change your Team Name (you currently have ${coins} coins).`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auction/profile/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          firstName,
+          lastName,
+          teamName: wantsTeamRename ? teamName : undefined
+        })
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Failed to update profile.' }));
+      if (!data.ok) {
+        setErr(data.error || 'Update failed.');
+        return;
+      }
+      onUserUpdated?.(data.user, data.token || null);
+      setNotice(
+        data.renamed
+          ? 'Profile updated (-100 coins spent for Team Name change).'
+          : 'Profile details updated.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ag-modal-bg" style={{ zIndex: 110 }} onClick={onClose}>
+      <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <div className="ag-tag ag-tag-cyan">PLAYER PROFILE</div>
+          <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close profile">✕</button>
+        </div>
+
+        <div className="ag-profile-hero">
+          <div className="ag-avatar-edit-wrap">
+            <div className="ag-avatar-circle is-lg">
+              {avatarSrc ? <img src={avatarSrc} alt={user.teamName} /> : <span>{getInitials(user)}</span>}
+            </div>
+            <button
+              type="button"
+              className="ag-avatar-edit-btn"
+              onClick={() => fileRef.current?.click()}
+              disabled={avatarBusy}
+              title="Change profile photo"
+              aria-label="Edit profile photo"
+            >
+              {avatarBusy ? '...' : '✎'}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handleAvatarPick}
+            />
+          </div>
+
+          <div className="ag-profile-hero-info">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '1.15rem' }}>{user.teamName}</strong>
+              {user.badge && <AuctionRankBadge badge={user.badge} />}
+            </div>
+            <div className="ag-muted-xs" style={{ marginTop: 2 }}>{user.email}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              <span className="ag-coin-pill is-lg">🪙 {coins} Coins</span>
+              {!user.badge && (
+                <span className="ag-muted-xs">
+                  Badge unlocks after 10 games ({gamesPlayed}/10)
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <form className="ag-stack" style={{ marginTop: 14 }} onSubmit={handleSaveProfile}>
+          <div>
+            <label className="ag-label" htmlFor="agProfEmail">Email (Permanent)</label>
+            <input id="agProfEmail" value={user.email} disabled readOnly className="ag-input-readonly" />
+          </div>
+          <div className="ag-two-col">
+            <div>
+              <label className="ag-label" htmlFor="agProfFirst">First Name</label>
+              <input id="agProfFirst" maxLength={30} value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
+            </div>
+            <div>
+              <label className="ag-label" htmlFor="agProfLast">Last Name</label>
+              <input id="agProfLast" maxLength={30} value={lastName} onChange={(e) => setLastName(e.target.value)} required />
+            </div>
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <label className="ag-label" htmlFor="agProfTeam" style={{ marginBottom: 0 }}>Team Name</label>
+              <span className="ag-muted-xs" style={{ color: coins >= 100 ? '#fbbf24' : '#fca5a5', fontWeight: 700 }}>
+                Costs 100 Coins ({coins}/100)
+              </span>
+            </div>
+            <input
+              id="agProfTeam"
+              maxLength={22}
+              value={teamName}
+              onChange={(e) => setTeamName(e.target.value)}
+              disabled={inActiveRoom}
+              required
+            />
+            {inActiveRoom && (
+              <div className="ag-muted-xs" style={{ marginTop: 4 }}>
+                Team Name cannot be renamed while inside an active auction room.
+              </div>
+            )}
+            {!inActiveRoom && lacksCoins && (
+              <div className="ag-coin-warn">
+                You need at least 100 coins to change your Team Name.
+              </div>
+            )}
+          </div>
+
+          {err && <div className="ag-error">{err}</div>}
+          {notice && <div className="ag-notice-ok">{notice}</div>}
+
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <button type="submit" className="ag-btn ag-btn-gold" disabled={busy || lacksCoins}>
+              {busy ? 'Saving...' : wantsTeamRename ? 'Save Profile (-100 Coins)' : 'Save Details'}
+            </button>
+            <button
+              type="button"
+              className="ag-btn ag-btn-danger-outline"
+              onClick={onLogout}
+              disabled={inActiveRoom}
+              title={inActiveRoom ? 'Quit the active room before signing out' : 'Sign out of your account'}
+            >
+              Sign Out
+            </button>
+          </div>
+        </form>
+
+        <div className="ag-stats-mini-box">
+          <div className="ag-stats-mini-title">Career Auction Stats</div>
+          <div className="ag-stats-mini-grid">
+            <div><span>Games</span><strong>{gamesPlayed}</strong></div>
+            <div><span>Wins</span><strong style={{ color: '#4ade80' }}>{stats.wins || 0}</strong></div>
+            <div><span>Losses</span><strong style={{ color: '#f87171' }}>{stats.losses || 0}</strong></div>
+            <div><span>Quits</span><strong>{stats.quits || 0}</strong></div>
+            <div><span>Win %</span><strong style={{ color: '#fbbf24' }}>{stats.winPct || 0}%</strong></div>
+            <div><span>Top 3 Finishes</span><strong>{(stats.wins || 0) + (stats.podium2 || 0) + (stats.podium3 || 0)}</strong></div>
+            <div><span>Best Score</span><strong>{stats.bestScore || 0}</strong></div>
+            <div><span>Avg Score</span><strong>{stats.avgScore || 0}</strong></div>
+            <div><span>Win Streak</span><strong>{stats.curWinStreak || 0} (Best {stats.bestWinStreak || 0})</strong></div>
+            <div><span>Coins Earned</span><strong>{stats.totalCoinsEarned || 0}</strong></div>
+            <div><span>Biggest Buy</span><strong>{stats.highestBuyPrice ? `₹${Number(stats.highestBuyPrice).toLocaleString('en-IN')}` : '-'}</strong></div>
+            <div><span>Fav Captain</span><strong>{stats.favoriteCaptain || '-'}</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

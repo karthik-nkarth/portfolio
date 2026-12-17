@@ -2367,3 +2367,304 @@
   opacity: 0.72;
   cursor: not-allowed;
 }
+
+.ag-landing-topbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.ag-auth-landing {
+  max-width: 980px;
+}
+
+.ag-auth-panel {
+  max-width: 470px;
+  margin: 0 auto 24px;
+  padding: 24px;
+}
+
+.ag-auth-link-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ag-text-link {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #fbbf24;
+  cursor: pointer;
+}
+.ag-text-link.is-cyan {
+  color: #38bdf8;
+}
+.ag-text-link:hover {
+  text-decoration: underline;
+}
+
+.ag-notice-ok {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.ag-locked-team-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.ag-locked-team-box strong {
+  color: #f8fafc;
+  font-size: 0.96rem;
+}
+.ag-locked-team-box span {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.ag-profile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.ag-profile-chip:hover {
+  border-color: rgba(251, 191, 36, 0.72);
+  background: rgba(30, 41, 59, 0.92);
+}
+.ag-profile-chip.is-compact {
+  padding: 3px 8px 3px 4px;
+  gap: 6px;
+}
+.ag-profile-chip-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 170px;
+}
+.ag-profile-chip-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag-profile-chip.is-compact .ag-profile-chip-name {
+  display: none;
+}
+
+.ag-avatar-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0b1120;
+  font-size: 0.72rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+.ag-avatar-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ag-avatar-circle.is-lg {
+  width: 68px;
+  height: 68px;
+  font-size: 1.4rem;
+}
+
+.ag-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.52);
+  color: #fde68a;
+  white-space: nowrap;
+}
+.ag-coin-pill.is-lg {
+  padding: 4px 12px;
+  font-size: 0.82rem;
+}
+
+.ag-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.ag-rank-badge.is-sm {
+  padding: 1px 6px;
+  font-size: 0.62rem;
+}
+.ag-rank-badge.is-grandmaster {
+  background: rgba(234, 179, 8, 0.24);
+  border: 1px solid rgba(250, 204, 21, 0.8);
+  color: #fef08a;
+}
+.ag-rank-badge.is-mastermind {
+  background: rgba(168, 85, 247, 0.24);
+  border: 1px solid rgba(192, 132, 252, 0.72);
+  color: #e9d5ff;
+}
+.ag-rank-badge.is-pro {
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  color: #bae6fd;
+}
+.ag-rank-badge.is-sasta {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+.ag-rank-badge.is-noob,
+.ag-rank-badge.is-bench {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+.ag-profile-modal {
+  max-width: 520px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 22px;
+}
+
+.ag-profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.ag-avatar-edit-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.ag-avatar-edit-btn {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(251, 191, 36, 0.8);
+  background: #1e293b;
+  color: #fbbf24;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ag-avatar-edit-btn:hover {
+  background: #334155;
+}
+
+.ag-input-readonly {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.ag-coin-warn {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.ag-stats-mini-box {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.ag-stats-mini-title {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  margin-bottom: 10px;
+}
+
+.ag-stats-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ag-stats-mini-grid > div {
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ag-stats-mini-grid span {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ag-stats-mini-grid strong {
+  font-size: 0.86rem;
+  color: #f8fafc;
+}
+
+@media (max-width: 600px) {
+  .ag-stats-mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

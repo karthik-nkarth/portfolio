@@ -5,6 +5,7 @@ import { AUCTION_APP_VERSION } from './version.js';
 import { ALL_PLAYERS, ALL_KNOWN_PLAYERS } from './players.js';
 import { buildPlayerScoutingProfile, createAuctionService, serializeRoom } from './engine.js';
 import { buildFallbackSvg } from './wikipedia.js';
+import { buildPublicUser, createAccountService } from './accounts.js';
 
 const PLAYER_MAP = new Map(ALL_KNOWN_PLAYERS.map((p) => [p.id, p]));
 const PLAYER_IMG_DIR = path.join(process.cwd(), 'public', 'auction-players');
@@ -88,9 +89,152 @@ function getPublicClientConfig() {
   return cachedClientConfig;
 }
 
-export function createAuctionRouter(getRtdb = () => null) {
+export function createAuctionRouter(getRtdb = () => null, { getTransporter = () => null } = {}) {
   const router = express.Router();
-  const service = createAuctionService(getRtdb);
+  const accounts = createAccountService(getRtdb, { getTransporter });
+  const service = createAuctionService(getRtdb, {
+    onMatchOutcome: (payload) => accounts.recordRoomOutcome(payload)
+  });
+
+  const resolveBaseUrl = (req) => {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:5173');
+    if (rawHost.includes('localhost') || rawHost.includes('127.0.0.1')) {
+      return `http://${rawHost.replace(':3001', ':5173')}`;
+    }
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    return `${proto}://${rawHost}`;
+  };
+
+  const setSessionCookie = (res, token) => {
+    res.cookie('auction_user_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000
+    });
+  };
+
+  router.post('/auth/register', async (req, res) => {
+    try {
+      const out = await accounts.registerStart(req.body || {});
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to start registration.' });
+    }
+  });
+
+  router.post('/auth/verify-otp', async (req, res) => {
+    try {
+      const out = await accounts.verifyOtp({ ...(req.body || {}), baseUrl: resolveBaseUrl(req) });
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to verify OTP.' });
+    }
+  });
+
+  router.get('/auth/admin-decision', async (req, res) => {
+    try {
+      const { emailKey, action, token } = req.query;
+      const out = await accounts.processAdminDecision({ emailKey, action, token, baseUrl: resolveBaseUrl(req) });
+      res.status(out.status || 200).setHeader('Content-Type', 'text/html; charset=utf-8').send(out.html);
+    } catch {
+      res.status(500).setHeader('Content-Type', 'text/html; charset=utf-8').send('<h2>Failed to process approval.</h2>');
+    }
+  });
+
+  router.post('/auth/login', async (req, res) => {
+    try {
+      const out = await accounts.login(req.body || {});
+      if (out.error) return res.status(out.status || 401).json({ ok: false, error: out.error, pendingApproval: Boolean(out.pendingApproval) });
+      setSessionCookie(res, out.token);
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to log in.' });
+    }
+  });
+
+  router.post('/auth/logout', (_req, res) => {
+    res.clearCookie('auction_user_token');
+    res.json({ ok: true });
+  });
+
+  router.post('/auth/forgot-password', async (req, res) => {
+    try {
+      const out = await accounts.forgotPassword({ ...(req.body || {}), baseUrl: resolveBaseUrl(req) });
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to send reset link.' });
+    }
+  });
+
+  router.post('/auth/reset-password', async (req, res) => {
+    try {
+      const out = await accounts.resetPassword(req.body || {});
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to reset password.' });
+    }
+  });
+
+  router.get('/auth/me', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const user = await accounts.authenticateRequest(req);
+      if (!user) return res.status(401).json({ ok: false, authRequired: true });
+      res.json({ ok: true, user: buildPublicUser(user) });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to verify session.' });
+    }
+  });
+
+  router.post('/profile/update', async (req, res) => {
+    try {
+      const user = await accounts.authenticateRequest(req);
+      if (!user) return res.status(401).json({ ok: false, authRequired: true, error: 'Session expired. Please log in again.' });
+      const out = await accounts.updateProfile({
+        emailKey: user.emailKey,
+        firstName: req.body?.firstName,
+        lastName: req.body?.lastName,
+        teamName: req.body?.teamName
+      });
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error, needsCoins: Boolean(out.needsCoins) });
+      setSessionCookie(res, out.token);
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to update profile.' });
+    }
+  });
+
+  router.post('/profile/avatar', async (req, res) => {
+    try {
+      const user = await accounts.authenticateRequest(req);
+      if (!user) return res.status(401).json({ ok: false, authRequired: true, error: 'Session expired. Please log in again.' });
+      const out = await accounts.saveAvatar({ emailKey: user.emailKey, dataUri: req.body?.dataUri });
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to upload profile photo.' });
+    }
+  });
+
+  router.get('/avatar/:emailKey', async (req, res) => {
+    try {
+      const dataUri = await accounts.getAvatar(req.params.emailKey);
+      if (!dataUri) return res.status(404).end();
+      const match = dataUri.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+      if (!match) return res.status(404).end();
+      const buf = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', match[1]);
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+      res.send(buf);
+    } catch {
+      res.status(404).end();
+    }
+  });
 
   router.get('/health', (_req, res) => {
     res.json({ ok: true, databasePlayers: ALL_PLAYERS.length });
@@ -143,7 +287,16 @@ export function createAuctionRouter(getRtdb = () => null) {
 
   router.post('/create', async (req, res) => {
     try {
-      const result = await service.createRoom({ hostName: req.body?.hostName, clientVersion: req.body?.clientVersion });
+      const user = await accounts.authenticateRequest(req);
+      if (!user) {
+        return res.status(401).json({ ok: false, authRequired: true, error: 'Please log in with an admin-approved account to host a room.' });
+      }
+      const pubAccount = buildPublicUser(user);
+      const result = await service.createRoom({
+        hostName: pubAccount.teamName,
+        clientVersion: req.body?.clientVersion,
+        account: pubAccount
+      });
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
       res.json({ ok: true, teamId: result.teamId, secretToken: result.secretToken, state: serializeRoom(result.room, result.teamId) });
     } catch {
@@ -153,7 +306,16 @@ export function createAuctionRouter(getRtdb = () => null) {
 
   router.post('/join', async (req, res) => {
     try {
-      const result = await service.joinRoom(req.body || {});
+      const user = await accounts.authenticateRequest(req);
+      if (!user) {
+        return res.status(401).json({ ok: false, authRequired: true, error: 'Please log in with an admin-approved account to join a room.' });
+      }
+      const pubAccount = buildPublicUser(user);
+      const result = await service.joinRoom({
+        ...(req.body || {}),
+        teamName: pubAccount.teamName,
+        account: pubAccount
+      });
       if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
       res.json({ ok: true, teamId: result.teamId, secretToken: result.secretToken, state: serializeRoom(result.room, result.teamId) });
     } catch {

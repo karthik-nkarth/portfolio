@@ -68,16 +68,19 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '50mb' }));
 app.use(cookieParser());
 app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads')));
-app.use('/api/auction', createAuctionRouter(() => rtdb));
 
 const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: {
-    user: 'karthik.hamsanarayanan@gmail.com',
-    pass: process.env.EMAIL_PASS
+    user: process.env.SMTP_EMAIL || 'karthik.hamsanarayanan@gmail.com',
+    pass: process.env.EMAIL_PASS || process.env.SMTP_PASSWORD
   },
   tls: { rejectUnauthorized: false }
 });
+
+app.use('/api/auction', createAuctionRouter(() => rtdb, {
+  getTransporter: () => ((process.env.EMAIL_PASS || process.env.SMTP_PASSWORD) ? transporter : null)
+}));
 
 // Submit Review Endpoint
 app.post('/api/submit-review', async (req, res) => {

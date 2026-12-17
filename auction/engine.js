@@ -4,6 +4,7 @@ import { ALL_KNOWN_PLAYERS, ALL_PLAYERS, buildGameAuctionPool, computeBowlingStr
 import { getPlayerFunFact } from './facts.js';
 import { evaluateCaptainChemistry } from './captainChemistry.js';
 import { simulateIplSeason } from './tournamentSim.js';
+import { computeCoinsForRank } from './accounts.js';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
@@ -1835,6 +1836,9 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
       recentOutcomes: room.recentOutcomes || [],
       teamUpdates: room.teams.map((t) => ({
         id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit),
+        accountEmailKey: t.accountEmailKey || null,
+        badge: t.badge || null,
+        avatarUrl: t.avatarUrl || null,
         clientVersion: t.clientVersion || null,
         isOutdated: false,
         purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
@@ -1926,6 +1930,9 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
     },
     teams: room.teams.map((t) => ({
       id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit), theme: t.theme,
+      accountEmailKey: t.accountEmailKey || null,
+      badge: t.badge || null,
+      avatarUrl: t.avatarUrl || null,
       clientVersion: t.clientVersion || null,
       isOutdated: false,
       purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
@@ -1944,6 +1951,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
 export function createAuctionService(getRtdb = () => null, options = {}) {
   const finishedExpireMs = options.finishedExpireMs ?? IDLE_EXPIRE_FINISHED_MS;
   const roleSelectionTimerMs = options.roleSelectionTimerMs ?? ROLE_SELECTION_TIMER_MS;
+  const onMatchOutcome = typeof options.onMatchOutcome === 'function' ? options.onMatchOutcome : null;
 
   const toArr = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
   function normalizeRtdbRoom(raw) {
@@ -2293,7 +2301,14 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         const res = mutator(room);
         if (res?.error) return res;
         if (res?.deleteRoom) {
+          const outcomeSnap = room.phase !== 'LOBBY' && !room.statsRecorded && onMatchOutcome
+            ? structuredClone({ roomTeams: room.teams, standings: room.analysis?.standings || [] })
+            : null;
+          room.statsRecorded = true;
           evictLocalRoom(roomId);
+          if (outcomeSnap) {
+            await onMatchOutcome(outcomeSnap).catch(() => {});
+          }
           return { deleted: true };
         }
         let triggerRecord = false;
@@ -2301,12 +2316,20 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           room.unsoldRecorded = true;
           triggerRecord = true;
         }
+        let triggerStats = false;
+        if (room.phase === 'ANALYZED' && !room.statsRecorded && onMatchOutcome) {
+          room.statsRecorded = true;
+          triggerStats = true;
+        }
         if (!res?.noBump) {
           room.version = (room.version || 0) + 1;
           refreshExpiry(room);
         }
         cacheRoom(room);
         if (triggerRecord) await persistUnsoldStats(room);
+        if (triggerStats) {
+          await onMatchOutcome({ roomTeams: room.teams, standings: room.analysis?.standings || [] }).catch(() => {});
+        }
         return { room };
       }
 
@@ -2336,8 +2359,15 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           return res;
         }
         if (res?.deleteRoom) {
+          const outcomeSnap = room.phase !== 'LOBBY' && !room.statsRecorded && onMatchOutcome
+            ? structuredClone({ roomTeams: room.teams, standings: room.analysis?.standings || [] })
+            : null;
+          room.statsRecorded = true;
           await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
           evictLocalRoom(roomId);
+          if (outcomeSnap) {
+            await onMatchOutcome(outcomeSnap).catch(() => {});
+          }
           return { deleted: true };
         }
         let triggerRecord = false;
@@ -2345,19 +2375,24 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           room.unsoldRecorded = true;
           triggerRecord = true;
         }
+        let triggerStats = false;
+        if (room.phase === 'ANALYZED' && !room.statsRecorded && onMatchOutcome) {
+          room.statsRecorded = true;
+          triggerStats = true;
+        }
         if (!res?.noBump) {
           room.version = (room.version || 0) + 1;
           refreshExpiry(room);
-        } else if (timeChanged || triggerRecord) {
+        } else if (timeChanged || triggerRecord || triggerStats) {
           refreshExpiry(room);
         }
-        if (!res?.noBump || timeChanged || triggerRecord) {
+        if (!res?.noBump || timeChanged || triggerRecord || triggerStats) {
           const putRes = await rtdb.putWithEtag(path, room, got.etag);
           if (putRes.preconditionFailed) {
             return { _casConflict: true, latestData: putRes.latestData };
           }
         }
-        return { room, _recordUnsold: triggerRecord };
+        return { room, _recordUnsold: triggerRecord, _recordStats: triggerStats };
       };
 
       let out = await runCasAttempt();
@@ -2391,6 +2426,10 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           await persistUnsoldStats(out.room);
           delete out._recordUnsold;
         }
+        if (out._recordStats) {
+          await onMatchOutcome({ roomTeams: out.room.teams, standings: out.room.analysis?.standings || [] }).catch(() => {});
+          delete out._recordStats;
+        }
         if (out.room.phase === 'ANALYZED') {
           sweepExpiredRooms().catch(() => {});
         }
@@ -2399,10 +2438,11 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function createRoom({ hostName, clientVersion }) {
-    const cleanName = String(hostName || '').trim().slice(0, 22);
+  async function createRoom({ hostName, clientVersion, account = null }) {
+    const cleanName = String(account?.teamName || hostName || '').trim().slice(0, 22);
     if (!cleanName) return { error: 'Please enter your team or manager name.' };
     const cleanClientVer = sanitizeClientVersion(clientVersion) || AUCTION_APP_VERSION;
+    const accountAvatarUrl = account?.hasAvatar ? `/api/auction/avatar/${encodeURIComponent(account.emailKey)}?v=${account.avatarVersion || 0}` : null;
 
     const rtdb = getRtdb();
     const password = generateFourDigitCode();
@@ -2421,6 +2461,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       unsoldIds: [],
       presentedIds: [],
       unsoldRecorded: false,
+      statsRecorded: false,
       lotIndex: -1,
       currentPlayerId: null,
       highestBid: null,
@@ -2439,6 +2480,9 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       expiresAt: Date.now() + IDLE_EXPIRE_ACTIVE_MS,
       teams: [{
         id: teamId, secret: hostSecret, name: cleanName, isHost: true, quit: false,
+        accountEmailKey: account?.emailKey || null,
+        badge: account?.badge || null,
+        avatarUrl: accountAvatarUrl,
         clientVersion: cleanClientVer,
         theme: { color: TEAM_THEMES[0].color, label: TEAM_THEMES[0].label, badge: makeTeamBadge(cleanName) },
         purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
@@ -2469,11 +2513,12 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     return { room, teamId, secretToken: hostSecret };
   }
 
-  async function joinRoom({ roomId, password, teamName, reconnectToken, secretToken, spectate, clientVersion }) {
+  async function joinRoom({ roomId, password, teamName, reconnectToken, secretToken, spectate, clientVersion, account = null }) {
     const cleanRoomId = String(roomId || '').trim();
     const cleanPass = String(password || '').trim();
-    const cleanName = String(teamName || '').trim().slice(0, 22);
+    const cleanName = String(account?.teamName || teamName || '').trim().slice(0, 22);
     const cleanClientVer = sanitizeClientVersion(clientVersion) || 'older';
+    const accountAvatarUrl = account?.hasAvatar ? `/api/auction/avatar/${encodeURIComponent(account.emailKey)}?v=${account.avatarVersion || 0}` : null;
 
     let assignedTeamId = null;
     let assignedSecret = null;
@@ -2533,6 +2578,9 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       assignedSecret = generateSecretToken();
       room.teams.push({
         id: assignedTeamId, secret: assignedSecret, name: cleanName, isHost: false, quit: false,
+        accountEmailKey: account?.emailKey || null,
+        badge: account?.badge || null,
+        avatarUrl: accountAvatarUrl,
         clientVersion: cleanClientVer,
         theme: { color: themeBase.color, label: themeBase.label, badge: makeTeamBadge(cleanName) },
         purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
@@ -2968,6 +3016,12 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       evaluated.forEach((entry, idx) => {
         entry.rank = idx + 1;
         entry.isWinner = idx === 0 && !entry.disqualified;
+        entry.coinsEarned = computeCoinsForRank({
+          rank: entry.rank,
+          totalScore: entry.totalScore,
+          teamCount: room.teams.length,
+          disqualified: entry.disqualified
+        });
       });
 
       const criteriaLabels = [
