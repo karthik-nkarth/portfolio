@@ -174,16 +174,6 @@ function renderPlayerStatGrid(player, stats, extraClass = '') {
           <strong>{box.value}</strong>
         </div>
       ))}
-      {showProfileModal && (
-        <AuctionProfileModal
-          user={authUser}
-          authToken={authToken}
-          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
-          onClose={() => setShowProfileModal(false)}
-          onUserUpdated={handleAuthSuccess}
-          onLogout={handleLogout}
-        />
-      )}
     </div>
   );
 }
@@ -511,16 +501,6 @@ function RoleCountdownPill({ roleDeadline, paused, pauseReason = 'HOST', frozenR
     <div className={`ag-role-timer ${roleUrgent ? 'is-urgent' : ''}`}>
       <span>⏱ Auto-Random in</span>
       <strong>{formatClock(roleMsLeft)}</strong>
-      {showProfileModal && (
-        <AuctionProfileModal
-          user={authUser}
-          authToken={authToken}
-          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
-          onClose={() => setShowProfileModal(false)}
-          onUserUpdated={handleAuthSuccess}
-          onLogout={handleLogout}
-        />
-      )}
     </div>
   );
 }
@@ -536,16 +516,6 @@ function VerdictExpiryPill({ expiresDeadline }) {
   return (
     <div className="ag-verdict-score-pill" style={{ background: 'rgba(15, 23, 42, 0.78)', borderColor: 'rgba(148, 163, 184, 0.3)', color: '#cbd5e1' }}>
       Auto-clears in {formatClock(Math.max(0, expiresDeadline - nowMs))}
-      {showProfileModal && (
-        <AuctionProfileModal
-          user={authUser}
-          authToken={authToken}
-          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
-          onClose={() => setShowProfileModal(false)}
-          onUserUpdated={handleAuthSuccess}
-          onLogout={handleLogout}
-        />
-      )}
     </div>
   );
 }
@@ -581,16 +551,6 @@ function PreStartCountdownPill({ startingDeadline, readyCount, totalCount, pause
     <div className="ag-prestart-clock is-counting">
       <span>🚀 All Players Inside! Starting in</span>
       <strong>{ms <= 150 ? 'GO!' : `${sec}...`}</strong>
-      {showProfileModal && (
-        <AuctionProfileModal
-          user={authUser}
-          authToken={authToken}
-          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
-          onClose={() => setShowProfileModal(false)}
-          onUserUpdated={handleAuthSuccess}
-          onLogout={handleLogout}
-        />
-      )}
     </div>
   );
 }
@@ -608,16 +568,6 @@ function AvatarIcon({ color, isHost, label }) {
             <path d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z" />
           )}
         </svg>
-      )}
-      {showProfileModal && (
-        <AuctionProfileModal
-          user={authUser}
-          authToken={authToken}
-          inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
-          onClose={() => setShowProfileModal(false)}
-          onUserUpdated={handleAuthSuccess}
-          onLogout={handleLogout}
-        />
       )}
     </div>
   );
