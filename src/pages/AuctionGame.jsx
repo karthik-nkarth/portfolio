@@ -296,7 +296,18 @@ function summarizeLR(squad = []) {
   return { lhb, rhb, lArm, rArm };
 }
 
-function SquadRosterContent({ team, myTeamId, liveStatsMap, onClose, onInspectPlayer }) {
+function SquadRosterContent({
+  team,
+  myTeamId,
+  liveStatsMap,
+  onClose,
+  onInspectPlayer,
+  canKick = false,
+  kickArmed = false,
+  onArmKick = null,
+  onCancelKick = null,
+  onConfirmKick = null
+}) {
   if (!team) return null;
   const lr = team.squad.length > 0 ? summarizeLR(team.squad) : null;
   return (
@@ -306,12 +317,30 @@ function SquadRosterContent({ team, myTeamId, liveStatsMap, onClose, onInspectPl
           <span style={{ width: 13, height: 13, borderRadius: '50%', background: team.theme?.color || '#38bdf8', flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0, fontSize: '1rem', lineHeight: 1.25 }}>
-              {team.name}{team.id === myTeamId ? ' ★' : ''}
+              {team.name}{team.id === myTeamId ? ' ★' : ''}{team.isHost ? ' 👑' : ''}
             </h3>
             <span className="ag-muted-xs">{team.squadCount}/12 Players • OS {team.overseasCount}/4 • {formatINR(team.purse)} left</span>
           </div>
         </div>
-        <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close squad table">✕</button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {canKick && (
+            kickArmed ? (
+              <span className="ag-kick-confirm-row">
+                <button type="button" className="ag-btn ag-kick-btn is-armed" onClick={() => onConfirmKick?.(team.id)}>
+                  Confirm Kick
+                </button>
+                <button type="button" className="ag-kick-cancel-btn" onClick={() => onCancelKick?.()} aria-label="Cancel kick">
+                  ✕
+                </button>
+              </span>
+            ) : (
+              <button type="button" className="ag-btn ag-kick-btn" onClick={() => onArmKick?.(team.id)} title="Remove AFK player from room">
+                Kick AFK
+              </button>
+            )
+          )}
+          <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close squad table">✕</button>
+        </div>
       </div>
       {lr && (
         <div className="ag-lr-summary" style={{ marginBottom: 10 }}>
@@ -733,6 +762,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   const [showQuitModal, setShowQuitModal] = useState(false);
   const [quitArmed, setQuitArmed] = useState(false);
   const [skipArmed, setSkipArmed] = useState(false);
+  const [kickArmedTeamId, setKickArmedTeamId] = useState(null);
   const [soundOn, setSoundOn] = useState(() => initialBridge?.soundOn ?? true);
   const [copied, setCopied] = useState(false);
   const [verdictCopied, setVerdictCopied] = useState(false);
@@ -1343,6 +1373,27 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   function commitStateNow(next, nextTeamId = null, nextSecret = null) {
     if (!next) return;
     const prevState = stateRef.current;
+    const activeTid = nextTeamId || teamIdRef.current;
+    const myEmailKey = authUserRef.current?.emailKey || null;
+    const meInNext = activeTid && activeTid !== 'SPECTATOR' ? (next.teams || []).find((t) => t.id === activeTid) : null;
+    const wasKickedFromRoom = Boolean(
+      (activeTid && Array.isArray(next.kickedTeamIds) && next.kickedTeamIds.includes(activeTid)) ||
+      (myEmailKey && Array.isArray(next.kickedEmailKeys) && next.kickedEmailKeys.includes(myEmailKey)) ||
+      meInNext?.kicked ||
+      (activeTid && activeTid !== 'SPECTATOR' && !nextTeamId && next.phase === 'LOBBY' && prevState?.roomId === next.roomId && !meInNext)
+    );
+    if (wasKickedFromRoom) {
+      clearSavedGame();
+      resetClientSyncRefs();
+      setKickArmedTeamId(null);
+      setModalTeamId(null);
+      setRolesDraft({ captainId: '', wicketkeeperId: '', impactPlayerId: '' });
+      setState(null);
+      setRoomId(null);
+      setTeamId(null);
+      setLandingErr('You were removed from the room by the room admin.');
+      return;
+    }
     const prevPlayerId = prevState?.currentPlayer?.id || null;
     const nextPlayerId = next.currentPlayer?.id || null;
     const playerSwitched = Boolean(nextPlayerId && nextPlayerId !== prevPlayerId);
@@ -1810,11 +1861,13 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
         if (!pulse?.v || pulse.v <= versionRef.current) return;
         const curActiveCount = (cur?.teams || []).filter((t) => !t.quit).length;
         const teamCountChanged = pulse.tc != null && Number(pulse.tc) !== curActiveCount;
+        const hostChanged = Boolean(pulse.ht && cur?.hostTeamId && pulse.ht !== cur.hostTeamId);
         if (
           pulse.p === 'AUCTION' &&
           cur?.phase === 'AUCTION' &&
           pulse.l === cur.lotNumber &&
-          !teamCountChanged
+          !teamCountChanged &&
+          !hostChanged
         ) {
           const patchSkipped = Array.isArray(pulse.sk) ? pulse.sk : [];
           const patchSkippedSet = new Set(patchSkipped);
@@ -1865,7 +1918,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
           applyNewState(rawDelta, null, false);
           return;
         }
-        const needFull = !cur || cur.phase !== pulse.p || cur.lotNumber !== pulse.l || teamCountChanged;
+        const needFull = !cur || cur.phase !== pulse.p || cur.lotNumber !== pulse.l || teamCountChanged || hostChanged;
         fetchStateNow(needFull, !needFull);
       },
       () => {
@@ -2397,6 +2450,25 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     }
   }
 
+  async function handleKickPlayer(targetTeamId) {
+    if (!roomId || !teamId || !targetTeamId) return;
+    setKickArmedTeamId(null);
+    const res = await apiPost('/kick', { roomId, teamId, targetTeamId });
+    if (res.ok) {
+      if (res.state) applyNewState(res.state, null, true);
+      if (modalTeamId === targetTeamId) setModalTeamId(null);
+    } else if (res.error) {
+      setBidErr(res.error);
+      setLobbyErr(res.error);
+      setRoleErr(res.error);
+      setTimeout(() => {
+        setBidErr('');
+        setLobbyErr('');
+        setRoleErr('');
+      }, 3200);
+    }
+  }
+
   async function handleAnalyze() {
     const res = await apiPost('/analyze', { roomId, teamId });
     if (!res.ok) {
@@ -2737,15 +2809,31 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                     ) : (
                       <AvatarIcon color={t.theme.color} isHost={t.isHost} />
                     )}
-                    <div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span>{t.name} {t.id === teamId ? '(You)' : ''}</span>
                         {t.badge && <AuctionRankBadge badge={t.badge} small />}
                       </div>
                       <div className="ag-muted-xs">
-                        {t.isHost ? 'Room Host' : 'Manager'} • Online
+                        {t.isHost ? 'Room Admin' : 'Manager'} • Online
                       </div>
                     </div>
+                    {me?.isHost && !t.isHost && (
+                      kickArmedTeamId === t.id ? (
+                        <span className="ag-kick-confirm-row">
+                          <button type="button" className="ag-btn ag-kick-btn is-armed" onClick={() => handleKickPlayer(t.id)}>
+                            Confirm
+                          </button>
+                          <button type="button" className="ag-kick-cancel-btn" onClick={() => setKickArmedTeamId(null)} aria-label="Cancel kick">
+                            ✕
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" className="ag-btn ag-kick-btn" onClick={() => setKickArmedTeamId(t.id)} title="Remove player from lobby">
+                          Kick
+                        </button>
+                      )
+                    )}
                   </div>
                 );
               })}
@@ -2807,8 +2895,20 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                 {activeList.map((t) => {
                   const isR = readySet.has(t.id);
                   return (
-                    <span key={t.id} className={`ag-pill ${isR ? 'ag-pill-role' : 'ag-pill-era'}`}>
-                      {t.theme.badge}: {t.name} - {isR ? '✓ Inside & Ready' : '⏳ Loading...'}
+                    <span key={t.id} className={`ag-pill ${isR ? 'ag-pill-role' : 'ag-pill-era'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span>{t.theme.badge}: {t.name} - {isR ? '✓ Inside & Ready' : '⏳ Loading...'}</span>
+                      {me?.isHost && !t.isHost && !isR && (
+                        kickArmedTeamId === t.id ? (
+                          <span className="ag-kick-confirm-row">
+                            <button type="button" className="ag-kick-inline-btn is-armed" onClick={() => handleKickPlayer(t.id)}>Kick?</button>
+                            <button type="button" className="ag-kick-inline-btn" onClick={() => setKickArmedTeamId(null)}>✕</button>
+                          </span>
+                        ) : (
+                          <button type="button" className="ag-kick-inline-btn" onClick={() => setKickArmedTeamId(t.id)} title="Kick AFK player">
+                            Kick
+                          </button>
+                        )
+                      )}
                     </span>
                   );
                 })}
@@ -3191,8 +3291,13 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                       team={modalTeam}
                       myTeamId={teamId}
                       liveStatsMap={liveStatsMap}
-                      onClose={() => setModalTeamId(null)}
+                      onClose={() => { setModalTeamId(null); setKickArmedTeamId(null); }}
                       onInspectPlayer={setInspectedPlayer}
+                      canKick={Boolean(me?.isHost && modalTeam.id !== teamId && !modalTeam.quit && state.phase !== 'ANALYZED')}
+                      kickArmed={kickArmedTeamId === modalTeam.id}
+                      onArmKick={setKickArmedTeamId}
+                      onCancelKick={() => setKickArmedTeamId(null)}
+                      onConfirmKick={handleKickPlayer}
                     />
                   </div>
                 )}
@@ -3255,8 +3360,20 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
               {state.teams.map((t) => (
-                <span key={t.id} className={`ag-pill ${t.disqualified ? 'ag-pill-disq' : t.roles.confirmed ? 'ag-pill-role' : 'ag-pill-era'}`}>
-                  {t.theme.badge}: {t.quit ? 'QUIT' : t.disqualified ? 'DISQUALIFIED' : t.roles.confirmed ? (t.roles.autoAssigned ? '🎲 Auto-Random' : '✓ Locked') : 'Choosing...'}
+                <span key={t.id} className={`ag-pill ${t.disqualified ? 'ag-pill-disq' : t.roles.confirmed ? 'ag-pill-role' : 'ag-pill-era'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span>{t.theme.badge}: {t.kicked ? 'KICKED' : t.quit ? 'QUIT' : t.disqualified ? 'DISQUALIFIED' : t.roles.confirmed ? (t.roles.autoAssigned ? '🎲 Auto-Random' : '✓ Locked') : 'Choosing...'}</span>
+                  {me?.isHost && !t.isHost && !t.quit && !t.disqualified && !t.roles.confirmed && (
+                    kickArmedTeamId === t.id ? (
+                      <span className="ag-kick-confirm-row">
+                        <button type="button" className="ag-kick-inline-btn is-armed" onClick={() => handleKickPlayer(t.id)}>Kick?</button>
+                        <button type="button" className="ag-kick-inline-btn" onClick={() => setKickArmedTeamId(null)}>✕</button>
+                      </span>
+                    ) : (
+                      <button type="button" className="ag-kick-inline-btn" onClick={() => setKickArmedTeamId(t.id)} title="Kick AFK player">
+                        Kick
+                      </button>
+                    )
+                  )}
                 </span>
               ))}
             </div>
@@ -3707,8 +3824,13 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
               team={modalTeam}
               myTeamId={teamId}
               liveStatsMap={liveStatsMap}
-              onClose={() => setModalTeamId(null)}
+              onClose={() => { setModalTeamId(null); setKickArmedTeamId(null); }}
               onInspectPlayer={setInspectedPlayer}
+              canKick={Boolean(me?.isHost && modalTeam.id !== teamId && !modalTeam.quit && state.phase !== 'ANALYZED')}
+              kickArmed={kickArmedTeamId === modalTeam.id}
+              onArmKick={setKickArmedTeamId}
+              onCancelKick={() => setKickArmedTeamId(null)}
+              onConfirmKick={handleKickPlayer}
             />
           </div>
         </div>

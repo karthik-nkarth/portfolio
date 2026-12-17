@@ -348,6 +348,27 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
     }
   });
 
+  router.post('/kick', async (req, res) => {
+    try {
+      const user = await accounts.authenticateRequest(req);
+      if (!user) {
+        return res.status(401).json({ ok: false, authRequired: true, error: 'Authentication required to remove a player.' });
+      }
+      const result = await service.kickTeam({
+        roomId: req.body?.roomId,
+        hostTeamId: req.body?.teamId,
+        targetTeamId: req.body?.targetTeamId,
+        secretToken: req.body?.secretToken,
+        actorEmailKey: user.emailKey,
+        meta: clientMeta(req)
+      });
+      if (result.error) return res.status(result.status || 403).json({ ok: false, error: result.error });
+      res.json({ ok: true, state: result.room ? serializeRoom(result.room, req.body?.teamId) : null });
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to kick player from room.' });
+    }
+  });
+
   router.get('/version', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, appVersion: AUCTION_APP_VERSION });

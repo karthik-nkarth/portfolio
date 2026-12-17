@@ -2668,3 +2668,56 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.ag-kick-confirm-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ag-kick-btn {
+  padding: 4px 10px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+  white-space: nowrap;
+}
+.ag-kick-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(248, 113, 113, 0.8);
+}
+.ag-kick-btn.is-armed {
+  background: rgba(220, 38, 38, 0.85);
+  border-color: #f87171;
+  color: #ffffff;
+}
+
+.ag-kick-cancel-btn {
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.1;
+  border-radius: 8px;
+  background: rgba(51, 65, 85, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.ag-kick-inline-btn {
+  padding: 1px 6px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  cursor: pointer;
+}
+.ag-kick-inline-btn.is-armed {
+  background: #dc2626;
+  color: #ffffff;
+}

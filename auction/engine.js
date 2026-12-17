@@ -27,6 +27,27 @@ function sanitizeClientVersion(cv) {
   return s || null;
 }
 
+function getTeamSeniorityScore(team) {
+  const stats = team?.accountStats || {};
+  const games = Number(stats.gamesPlayed || 0);
+  const wins = Number(stats.wins || 0);
+  const winPct = Number(stats.winPct || 0);
+  return games * 5 + (games >= 3 ? winPct * 0.5 : 0) + wins * 2;
+}
+
+function pickSeniorNextHost(candidates = []) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  return [...candidates].sort((a, b) => {
+    const scoreDiff = getTeamSeniorityScore(b) - getTeamSeniorityScore(a);
+    if (scoreDiff !== 0) return scoreDiff;
+    const gameDiff = Number(b?.accountStats?.gamesPlayed || 0) - Number(a?.accountStats?.gamesPlayed || 0);
+    if (gameDiff !== 0) return gameDiff;
+    const winPctDiff = Number(b?.accountStats?.winPct || 0) - Number(a?.accountStats?.winPct || 0);
+    if (winPctDiff !== 0) return winPctDiff;
+    return Number(a?.joinedAt || 0) - Number(b?.joinedAt || 0);
+  })[0];
+}
+
 function getOutdatedActiveTeams(room) {
   return (room?.teams || []).filter(
     (t) => !t.quit && t.clientVersion && t.clientVersion !== AUCTION_APP_VERSION
@@ -1801,6 +1822,9 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
       version: room.version || 1,
       serverNow: now,
       roomId: room.roomId,
+      hostTeamId: room.hostTeamId || null,
+      kickedTeamIds: room.kickedTeamIds || [],
+      kickedEmailKeys: room.kickedEmailKeys || [],
       phase: room.phase,
       round: room.round,
       paused: Boolean(room.paused),
@@ -1836,6 +1860,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
       recentOutcomes: room.recentOutcomes || [],
       teamUpdates: room.teams.map((t) => ({
         id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit),
+        kicked: Boolean(t.kicked),
         accountEmailKey: t.accountEmailKey || null,
         badge: t.badge || null,
         avatarUrl: t.avatarUrl || null,
@@ -1871,6 +1896,9 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
     version: room.version || 1,
     serverNow: now,
     roomId: room.roomId,
+    hostTeamId: room.hostTeamId || null,
+    kickedTeamIds: room.kickedTeamIds || [],
+    kickedEmailKeys: room.kickedEmailKeys || [],
     password: room.password,
     phase: room.phase,
     round: room.round,
@@ -1929,7 +1957,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
       minPlayers: MIN_PLAYERS, maxPlayers: MAX_PLAYERS
     },
     teams: room.teams.map((t) => ({
-      id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit), theme: t.theme,
+      id: t.id, name: t.name, isHost: t.isHost, connected: !t.quit, quit: Boolean(t.quit), kicked: Boolean(t.kicked), theme: t.theme,
       accountEmailKey: t.accountEmailKey || null,
       badge: t.badge || null,
       avatarUrl: t.avatarUrl || null,
@@ -2128,6 +2156,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       p: room.phase,
       l: lotNum,
       tc: activeTeamsCount,
+      ht: room.hostTeamId || null,
       rc: confirmedRolesCount,
       hb: room.highestBid ?? null,
       hbi: room.highestBidderId || null,
@@ -2160,7 +2189,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
     const activeTeamsCount = (room.teams || []).filter((t) => !t.quit).length;
     const confirmedRolesCount = (room.teams || []).filter((t) => !t.quit && !t.disqualified && t.roles?.confirmed).length;
-    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}|${(room.skippedTeamIds || []).length}|${(room.readyTeamIds || []).length}|${activeTeamsCount}|${confirmedRolesCount}`;
+    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}|${(room.skippedTeamIds || []).length}|${(room.readyTeamIds || []).length}|${activeTeamsCount}|${confirmedRolesCount}|${room.hostTeamId || ''}`;
     if (lastLivePulseSig.get(room.roomId) === sig) return;
     lastLivePulseSig.set(room.roomId, sig);
     try {
@@ -2462,6 +2491,8 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       presentedIds: [],
       unsoldRecorded: false,
       statsRecorded: false,
+      kickedTeamIds: [],
+      kickedEmailKeys: [],
       lotIndex: -1,
       currentPlayerId: null,
       highestBid: null,
@@ -2479,8 +2510,12 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       lastActivityAt: Date.now(),
       expiresAt: Date.now() + IDLE_EXPIRE_ACTIVE_MS,
       teams: [{
-        id: teamId, secret: hostSecret, name: cleanName, isHost: true, quit: false,
+        id: teamId, secret: hostSecret, name: cleanName, isHost: true, quit: false, kicked: false,
+        joinedAt: Date.now(),
         accountEmailKey: account?.emailKey || null,
+        accountStats: account?.stats
+          ? { gamesPlayed: account.stats.gamesPlayed || 0, wins: account.stats.wins || 0, winPct: account.stats.winPct || 0 }
+          : null,
         badge: account?.badge || null,
         avatarUrl: accountAvatarUrl,
         clientVersion: cleanClientVer,
@@ -2524,14 +2559,24 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     let assignedSecret = null;
     const out = await runRoomTx(cleanRoomId, (room) => {
       if (room.password !== cleanPass) return { error: 'Incorrect 4-digit Room Password.' };
+      if (account?.emailKey && Array.isArray(room.kickedEmailKeys) && room.kickedEmailKeys.includes(account.emailKey)) {
+        return { error: 'You were kicked from this room by the host and cannot rejoin.', status: 403 };
+      }
       if (spectate) {
         assignedTeamId = 'SPECTATOR';
         return { noBump: true };
       }
       let existing = reconnectToken ? room.teams.find((t) => t.id === reconnectToken) : null;
       if (existing) {
+        if (existing.kicked) {
+          return { error: 'You were kicked from this room by the host and cannot rejoin.', status: 403 };
+        }
         if (!verifyTeamSecret(existing, secretToken)) {
           return { error: 'This team seat is protected by another active session.' };
+        }
+        if (account?.stats) {
+          existing.accountStats = { gamesPlayed: account.stats.gamesPlayed || 0, wins: account.stats.wins || 0, winPct: account.stats.winPct || 0 };
+          existing.badge = account.badge || null;
         }
         const vChanged = syncTeamClientVersion(room, existing.id, cleanClientVer);
         if (existing.quit) {
@@ -2577,8 +2622,12 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       assignedTeamId = generateToken();
       assignedSecret = generateSecretToken();
       room.teams.push({
-        id: assignedTeamId, secret: assignedSecret, name: cleanName, isHost: false, quit: false,
+        id: assignedTeamId, secret: assignedSecret, name: cleanName, isHost: false, quit: false, kicked: false,
+        joinedAt: Date.now(),
         accountEmailKey: account?.emailKey || null,
+        accountStats: account?.stats
+          ? { gamesPlayed: account.stats.gamesPlayed || 0, wins: account.stats.wins || 0, winPct: account.stats.winPct || 0 }
+          : null,
         badge: account?.badge || null,
         avatarUrl: accountAvatarUrl,
         clientVersion: cleanClientVer,
@@ -2614,8 +2663,12 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         room.teams.splice(idx, 1);
         if (room.teams.length === 0) return { deleteRoom: true };
         if (wasHost) {
-          room.teams[0].isHost = true;
-          room.hostTeamId = room.teams[0].id;
+          const nextHost = pickSeniorNextHost(room.teams);
+          if (nextHost) {
+            nextHost.isHost = true;
+            room.hostTeamId = nextHost.id;
+            appendRoomAudit(room, { type: 'HOST_TRANSFERRED', newHostId: nextHost.id, newHostName: nextHost.name });
+          }
         }
         appendRoomAudit(room, { type: 'LEAVE_LOBBY', teamId: team.id, teamName: team.name, meta });
         return { checkpoint: true };
@@ -2633,10 +2686,11 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
 
       if (team.isHost) {
         team.isHost = false;
-        const nextHost = room.teams.find((t) => !t.quit);
+        const nextHost = pickSeniorNextHost(room.teams.filter((t) => !t.quit));
         if (nextHost) {
           nextHost.isHost = true;
           room.hostTeamId = nextHost.id;
+          appendRoomAudit(room, { type: 'HOST_TRANSFERRED', newHostId: nextHost.id, newHostName: nextHost.name });
         }
       }
 
@@ -2677,6 +2731,9 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       }
       const team = room.teams.find((t) => t.id === teamId);
       if (!team) return { error: 'Team not found in this room.' };
+      if (team.kicked || (team.accountEmailKey && Array.isArray(room.kickedEmailKeys) && room.kickedEmailKeys.includes(team.accountEmailKey))) {
+        return { error: 'You were kicked from this room by the host and cannot rejoin.', status: 403 };
+      }
       if (!verifyTeamSecret(team, secretToken)) {
         appendRoomAudit(room, { type: 'REJOIN_BLOCKED', teamId: team.id, teamName: team.name, meta });
         return { error: 'Unauthorized rejoin attempt.', status: 403 };
@@ -3166,5 +3223,89 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     return { room };
   }
 
-  return { createRoom, joinRoom, leaveRoom, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, syncTeamVersion, subscribeRoom, getUnsoldAnalytics };
+  async function kickTeam({ roomId, hostTeamId, targetTeamId, secretToken, actorEmailKey = null, meta = null }) {
+    if (!roomId || !hostTeamId || !targetTeamId) {
+      return { error: 'Invalid kick request.', status: 400 };
+    }
+    if (hostTeamId === targetTeamId) {
+      return { error: 'Host cannot kick their own team. Use Quit instead.', status: 400 };
+    }
+    return runRoomTx(roomId, (room) => {
+      if (room.phase === 'ANALYZED') {
+        return { error: 'Cannot kick players after final results are locked.', status: 400 };
+      }
+      const host = room.teams.find((t) => t.id === hostTeamId);
+      const isVerifiedHost = Boolean(
+        host &&
+        !host.quit &&
+        host.isHost === true &&
+        room.hostTeamId === host.id &&
+        verifyTeamSecret(host, secretToken) &&
+        (!host.accountEmailKey || actorEmailKey === host.accountEmailKey)
+      );
+      if (!isVerifiedHost) {
+        appendRoomAudit(room, { type: 'KICK_BLOCKED', actorId: hostTeamId, targetTeamId, meta });
+        return { error: 'Unauthorized: only the verified room admin can kick players.', status: 403 };
+      }
+
+      const idx = room.teams.findIndex((t) => t.id === targetTeamId);
+      if (idx === -1) return { error: 'Player not found in this room.', status: 404 };
+      const target = room.teams[idx];
+      if (target.isHost) return { error: 'Cannot kick the room admin.', status: 400 };
+      if (target.quit) return { error: 'This player has already left or been removed.', status: 400 };
+
+      room.kickedTeamIds = Array.from(new Set([...(room.kickedTeamIds || []), target.id]));
+      if (target.accountEmailKey) {
+        room.kickedEmailKeys = Array.from(new Set([...(room.kickedEmailKeys || []), target.accountEmailKey]));
+      }
+      appendRoomAudit(room, { type: 'HOST_KICK', hostId: host.id, hostName: host.name, targetId: target.id, targetName: target.name, meta });
+
+      if (room.phase === 'LOBBY') {
+        room.teams.splice(idx, 1);
+        return { checkpoint: true };
+      }
+
+      target.kicked = true;
+      target.quit = true;
+      target.disqualified = true;
+      target.roles = { captainId: '', wicketkeeperId: '', impactPlayerId: '', confirmed: true };
+
+      if (room.teams.every((t) => t.quit)) {
+        return { deleteRoom: true };
+      }
+
+      if (room.phase === 'PRE_START') {
+        const active = room.teams.filter((t) => !t.quit);
+        if (active.length > 0 && !room.startingEndsAt && active.every((t) => (room.readyTeamIds || []).includes(t.id))) {
+          room.startingEndsAt = Date.now() + PRE_START_COUNTDOWN_MS;
+        }
+      }
+
+      if (room.phase === 'AUCTION' && room.currentPlayerId) {
+        const skipped = new Set(room.skippedTeamIds || []);
+        skipped.add(target.id);
+        room.skippedTeamIds = Array.from(skipped);
+        const eligible = getEligibleTeams(room);
+        if (room.highestBid === null) {
+          if (!eligible.some((t) => !skipped.has(t.id))) resolveCurrentLot(room, 'AFK player removed; remaining passed');
+        } else if (room.highestBidderId !== target.id) {
+          const nextMin = getMinIncrementForBidCount(room.bidCount || 0);
+          const anyOther = eligible.some(
+            (t) => t.id !== room.highestBidderId && !skipped.has(t.id) && getMaxBidAllowed(t) >= room.highestBid + nextMin
+          );
+          if (!anyOther) resolveCurrentLot(room, 'AFK player removed; lot resolved');
+        }
+      }
+
+      if (room.phase === 'ROLE_SELECTION') {
+        const allDone = room.teams.every((t) => t.quit || t.disqualified || (t.squad?.length || 0) < MAX_SQUAD_SIZE || t.roles?.confirmed);
+        if (allDone) room.roleSelectionEndsAt = null;
+      }
+
+      reconcileVersionPause(room);
+      return { checkpoint: true };
+    });
+  }
+
+  return { createRoom, joinRoom, leaveRoom, kickTeam, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, syncTeamVersion, subscribeRoom, getUnsoldAnalytics };
 }
