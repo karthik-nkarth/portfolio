@@ -10,6 +10,7 @@ function auctionManifestPlugin() {
   return {
     name: 'auction-manifest-plugin',
     apply: 'build',
+    enforce: 'post',
     generateBundle(_options, bundle) {
       let auctionChunkFile = null
       let auctionCssFiles = []
@@ -54,6 +55,33 @@ function auctionManifestPlugin() {
           2
         )
       })
+
+      const indexAsset = bundle['index.html']
+      if (indexAsset && typeof indexAsset.source === 'string') {
+        const auctionTitle = 'IPL Auction Game | Game by Karthik Narayanan'
+        const auctionDesc =
+          'Play the live multiplayer IPL Cricket Auction Game - bid in real time, build a balanced 12-player squad, and compete on XI ratings.'
+        const ogTags = [
+          `<meta name="description" content="${auctionDesc}" />`,
+          `<meta property="og:type" content="website" />`,
+          `<meta property="og:site_name" content="IPL Auction Game" />`,
+          `<meta property="og:url" content="https://knaray.com/auction_game" />`,
+          `<meta property="og:title" content="${auctionTitle}" />`,
+          `<meta property="og:description" content="${auctionDesc}" />`,
+          `<meta name="twitter:card" content="summary" />`,
+          `<meta name="twitter:title" content="${auctionTitle}" />`,
+          `<meta name="twitter:description" content="${auctionDesc}" />`
+        ].join('\n    ')
+
+        const auctionHtml = indexAsset.source
+          .replace(/<title>[\s\S]*?<\/title>/i, `<title>${auctionTitle}</title>\n    ${ogTags}`)
+
+        this.emitFile({
+          type: 'asset',
+          fileName: 'auction_game.html',
+          source: auctionHtml
+        })
+      }
     }
   }
 }

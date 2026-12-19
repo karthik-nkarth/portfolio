@@ -4,7 +4,7 @@ import { ALL_KNOWN_PLAYERS, ALL_PLAYERS, buildGameAuctionPool, computeBowlingStr
 import { getPlayerFunFact } from './facts.js';
 import { evaluateCaptainChemistry } from './captainChemistry.js';
 import { simulateIplSeason } from './tournamentSim.js';
-import { computeCoinsForRank } from './accounts.js';
+import { computeMatchCoinBreakdown } from './accounts.js';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 10;
@@ -2331,7 +2331,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         if (res?.error) return res;
         if (res?.deleteRoom) {
           const outcomeSnap = room.phase !== 'LOBBY' && !room.statsRecorded && onMatchOutcome
-            ? structuredClone({ roomTeams: room.teams, standings: room.analysis?.standings || [] })
+            ? structuredClone({ roomTeams: room.teams, standings: room.analysis?.standings || [], season: room.analysis?.season || null })
             : null;
           room.statsRecorded = true;
           evictLocalRoom(roomId);
@@ -2357,7 +2357,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         cacheRoom(room);
         if (triggerRecord) await persistUnsoldStats(room);
         if (triggerStats) {
-          await onMatchOutcome({ roomTeams: room.teams, standings: room.analysis?.standings || [] }).catch(() => {});
+          await onMatchOutcome({ roomTeams: room.teams, standings: room.analysis?.standings || [], season: room.analysis?.season || null }).catch(() => {});
         }
         return { room };
       }
@@ -2389,7 +2389,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         }
         if (res?.deleteRoom) {
           const outcomeSnap = room.phase !== 'LOBBY' && !room.statsRecorded && onMatchOutcome
-            ? structuredClone({ roomTeams: room.teams, standings: room.analysis?.standings || [] })
+            ? structuredClone({ roomTeams: room.teams, standings: room.analysis?.standings || [], season: room.analysis?.season || null })
             : null;
           room.statsRecorded = true;
           await Promise.allSettled([rtdb.remove(path), rtdb.remove(`${LIVE_COLLECTION}/${roomId}`)]);
@@ -2456,7 +2456,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           delete out._recordUnsold;
         }
         if (out._recordStats) {
-          await onMatchOutcome({ roomTeams: out.room.teams, standings: out.room.analysis?.standings || [] }).catch(() => {});
+          await onMatchOutcome({ roomTeams: out.room.teams, standings: out.room.analysis?.standings || [], season: out.room.analysis?.season || null }).catch(() => {});
           delete out._recordStats;
         }
         if (out.room.phase === 'ANALYZED') {
@@ -3073,12 +3073,6 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       evaluated.forEach((entry, idx) => {
         entry.rank = idx + 1;
         entry.isWinner = idx === 0 && !entry.disqualified;
-        entry.coinsEarned = computeCoinsForRank({
-          rank: entry.rank,
-          totalScore: entry.totalScore,
-          teamCount: room.teams.length,
-          disqualified: entry.disqualified
-        });
       });
 
       const criteriaLabels = [
@@ -3100,6 +3094,21 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         squad: (t.squad || []).map(hydrateSquadEntry).filter(Boolean)
       }));
       const season = simulateIplSeason(evaluated, hydratedTeamsForSim);
+
+      evaluated.forEach((entry) => {
+        const coinBreakdown = computeMatchCoinBreakdown({
+          teamId: entry.teamId,
+          rank: entry.rank,
+          totalScore: entry.totalScore,
+          teamCount: room.teams.length,
+          disqualified: entry.disqualified,
+          season
+        });
+        entry.rankCoins = coinBreakdown.rankCoins;
+        entry.tournamentCoins = coinBreakdown.tournamentCoins;
+        entry.tournamentCoinReasons = coinBreakdown.tournamentCoinReasons;
+        entry.coinsEarned = coinBreakdown.totalCoins;
+      });
 
       room.analysis = {
         generatedAt: Date.now(),

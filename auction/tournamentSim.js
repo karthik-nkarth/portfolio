@@ -818,6 +818,7 @@ function computeSeasonPlayerAwards(allMatches, qualified, squadLookup, championI
       ? {
           playerId: topBat.playerId,
           name: topBat.name,
+          teamId: topBat.teamId,
           teamName: topBat.teamName,
           teamColor: teamMeta.get(topBat.teamId)?.color || '#f97316',
           matches: topBat.matches,
@@ -830,6 +831,7 @@ function computeSeasonPlayerAwards(allMatches, qualified, squadLookup, championI
       ? {
           playerId: topBowl.playerId,
           name: topBowl.name,
+          teamId: topBowl.teamId,
           teamName: topBowl.teamName,
           teamColor: teamMeta.get(topBowl.teamId)?.color || '#a855f7',
           matches: topBowl.matches,

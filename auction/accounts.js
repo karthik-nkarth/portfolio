@@ -5,6 +5,9 @@ import jwt from 'jsonwebtoken';
 export const ADMIN_APPROVAL_EMAIL = 'karthik.hamsanarayanan@gmail.com';
 export const TEAM_RENAME_COST_COINS = 100;
 export const MIN_GAMES_FOR_BADGE = 10;
+export const TOURNAMENT_CHAMPION_COINS = 10;
+export const ORANGE_CAP_COINS = 5;
+export const PURPLE_CAP_COINS = 5;
 
 const USERS_NODE = 'auction_users';
 const AVATARS_NODE = 'auction_avatars';
@@ -76,6 +79,37 @@ export function computeCoinsForRank({ rank, totalScore, teamCount, disqualified 
   if (rank === 1) return [25, 22, 20, 17, 14][tierIdx];
   if (rank === 2) return [15, 13, 11, 9, 7][tierIdx];
   return [9, 8, 6, 5, 4][tierIdx];
+}
+
+export function computeTournamentCoinBonuses({ teamId, teamCount, disqualified, season }) {
+  if (disqualified || !teamId || !season || Number(teamCount || 0) <= 2) {
+    return { total: 0, champion: 0, orangeCap: 0, purpleCap: 0, reasons: [] };
+  }
+  const champion = season?.champion?.teamId === teamId ? TOURNAMENT_CHAMPION_COINS : 0;
+  const orangeCap = season?.awards?.orangeCap?.teamId === teamId ? ORANGE_CAP_COINS : 0;
+  const purpleCap = season?.awards?.purpleCap?.teamId === teamId ? PURPLE_CAP_COINS : 0;
+  const reasons = [];
+  if (champion > 0) reasons.push(`🏆 Champion (+${champion})`);
+  if (orangeCap > 0) reasons.push(`🧡 Orange Cap (+${orangeCap})`);
+  if (purpleCap > 0) reasons.push(`💜 Purple Cap (+${purpleCap})`);
+  return {
+    total: champion + orangeCap + purpleCap,
+    champion,
+    orangeCap,
+    purpleCap,
+    reasons
+  };
+}
+
+export function computeMatchCoinBreakdown({ teamId, rank, totalScore, teamCount, disqualified, season }) {
+  const rankCoins = computeCoinsForRank({ rank, totalScore, teamCount, disqualified });
+  const tourney = computeTournamentCoinBonuses({ teamId, teamCount, disqualified, season });
+  return {
+    rankCoins,
+    tournamentCoins: tourney.total,
+    tournamentCoinReasons: tourney.reasons,
+    totalCoins: rankCoins + tourney.total
+  };
 }
 
 function defaultStats() {
@@ -681,7 +715,7 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
   }
 
   // Record completed match stats & coin rewards once per room (never double-counted)
-  async function recordRoomOutcome({ roomTeams = [], standings = [] }) {
+  async function recordRoomOutcome({ roomTeams = [], standings = [], season = null }) {
     const teamCount = roomTeams.length;
     const standingByTeamId = new Map((standings || []).map((s) => [s.teamId, s]));
     const summaryByEmailKey = {};
@@ -696,7 +730,15 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
       const rank = stEntry?.rank || null;
       const totalScore = Number(stEntry?.totalScore || 0);
       const disqualified = Boolean(didQuit || tm.disqualified || stEntry?.disqualified);
-      const coinsEarned = computeCoinsForRank({ rank, totalScore, teamCount, disqualified });
+      const coinBreakdown = computeMatchCoinBreakdown({
+        teamId: tm.id,
+        rank,
+        totalScore,
+        teamCount,
+        disqualified,
+        season
+      });
+      const coinsEarned = coinBreakdown.totalCoins;
 
       const capId = tm.roles?.captainId || null;
       const capObj = capId ? (tm.squad || []).find((p) => p?.id === capId) : null;

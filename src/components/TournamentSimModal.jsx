@@ -17,6 +17,7 @@ export default function TournamentSimModal({
   const [tab, setTab] = useState(initialTab);
   const [season, setSeason] = useState(() => initialSeason || simulateIplSeason(standings, teams));
   const [teamFilter, setTeamFilter] = useState('ALL');
+  const isOfficialSeason = Boolean(initialSeason && season === initialSeason && (teams?.length || 0) >= 3);
 
   const qualified = useMemo(() => (standings || []).filter((s) => !s.disqualified), [standings]);
   const [simTeamAId, setSimTeamAId] = useState(() => myTeamId && qualified.some((q) => q.teamId === myTeamId) ? myTeamId : (qualified[0]?.teamId || ''));
@@ -86,7 +87,9 @@ export default function TournamentSimModal({
             {season.champion && (
               <div className="ag-tourney-champ">
                 <div>
-                  <span className="ag-pill ag-pill-era">🏆 SIMULATED IPL CHAMPION</span>
+                  <span className="ag-pill ag-pill-era">
+                    🏆 SIMULATED IPL CHAMPION{isOfficialSeason ? ' • +10 🪙' : ''}
+                  </span>
                   <div className="ag-tourney-champ-name" style={{ color: season.champion.color }}>
                     {season.champion.teamName}
                   </div>
@@ -113,7 +116,9 @@ export default function TournamentSimModal({
                       className="ag-season-award-img"
                     />
                     <div className="ag-season-award-info">
-                      <span className="ag-season-award-tag">🧡 ORANGE CAP</span>
+                      <span className="ag-season-award-tag">
+                        🧡 ORANGE CAP{isOfficialSeason ? ' • +5 🪙' : ''}
+                      </span>
                       <strong>{season.awards.orangeCap.name}</strong>
                       <div className="ag-muted-xs">
                         {season.awards.orangeCap.teamName} • {season.awards.orangeCap.runs} Runs @ {season.awards.orangeCap.strikeRate} SR
@@ -129,7 +134,9 @@ export default function TournamentSimModal({
                       className="ag-season-award-img"
                     />
                     <div className="ag-season-award-info">
-                      <span className="ag-season-award-tag">💜 PURPLE CAP</span>
+                      <span className="ag-season-award-tag">
+                        💜 PURPLE CAP{isOfficialSeason ? ' • +5 🪙' : ''}
+                      </span>
                       <strong>{season.awards.purpleCap.name}</strong>
                       <div className="ag-muted-xs">
                         {season.awards.purpleCap.teamName} • {season.awards.purpleCap.wickets} Wkts @ {season.awards.purpleCap.economy} Econ

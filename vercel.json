@@ -12,7 +12,7 @@
   ],
   "headers": [
     {
-      "source": "/(index.html|auction_game|auction-manifest.json)?",
+      "source": "/(index.html|auction_game|auction_game.html|auction-manifest.json)?",
       "headers": [
         {
           "key": "Cache-Control",
@@ -25,6 +25,10 @@
     {
       "source": "/api/(.*)",
       "destination": "/server.js"
+    },
+    {
+      "source": "/auction_game(.*)",
+      "destination": "/auction_game.html"
     },
     {
       "source": "/(.*)",

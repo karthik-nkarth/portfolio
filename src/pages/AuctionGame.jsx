@@ -796,7 +796,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
 
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Auction Game | Game by Karthik Narayanan';
+    document.title = 'IPL Auction Game | Game by Karthik Narayanan';
     return () => {
       document.title = prevTitle;
     };
@@ -3523,14 +3523,21 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                           {state.analysis.season.champion.teamName}
                         </strong>{' '}
                         (won Final by {state.analysis.season.champion.margin} at {state.analysis.season.champion.finalVenue})
+                        {state.teams.length >= 3 && <span className="ag-coin-pill" style={{ marginLeft: 8 }}>+10 🪙</span>}
                       </div>
                       {state.analysis.season.awards && (
                         <div className="ag-season-caps-line">
                           {state.analysis.season.awards.orangeCap && (
-                            <span>🧡 Orange Cap: <strong>{state.analysis.season.awards.orangeCap.name}</strong> ({state.analysis.season.awards.orangeCap.runs}R)</span>
+                            <span>
+                              🧡 Orange Cap: <strong>{state.analysis.season.awards.orangeCap.name}</strong> ({state.analysis.season.awards.orangeCap.runs}R • {state.analysis.season.awards.orangeCap.teamName})
+                              {state.teams.length >= 3 && <strong> +5 🪙</strong>}
+                            </span>
                           )}
                           {state.analysis.season.awards.purpleCap && (
-                            <span>💜 Purple Cap: <strong>{state.analysis.season.awards.purpleCap.name}</strong> ({state.analysis.season.awards.purpleCap.wickets}W)</span>
+                            <span>
+                              💜 Purple Cap: <strong>{state.analysis.season.awards.purpleCap.name}</strong> ({state.analysis.season.awards.purpleCap.wickets}W • {state.analysis.season.awards.purpleCap.teamName})
+                              {state.teams.length >= 3 && <strong> +5 🪙</strong>}
+                            </span>
                           )}
                           {state.analysis.season.awards.playerOfTournament && (
                             <span>🌟 POTT: <strong>{state.analysis.season.awards.playerOfTournament.name}</strong> ({state.analysis.season.awards.playerOfTournament.summary})</span>
@@ -3625,7 +3632,22 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                           <strong style={{ fontSize: '1.18rem', color: t.color }}>{t.teamName}</strong>
                           {fullTeam?.badge && <span style={{ marginLeft: 8 }}><AuctionRankBadge badge={fullTeam.badge} small /></span>}
                           {(t.coinsEarned || 0) > 0 && (
-                            <span className="ag-coin-pill" style={{ marginLeft: 8 }}>+{t.coinsEarned} 🪙</span>
+                            <span
+                              className="ag-coin-pill"
+                              style={{ marginLeft: 8 }}
+                              title={
+                                (t.tournamentCoins || 0) > 0
+                                  ? `Auction Rank: +${t.rankCoins || 0} | ${(t.tournamentCoinReasons || []).join(' • ')}`
+                                  : `Auction Rank Reward (+${t.coinsEarned})`
+                              }
+                            >
+                              +{t.coinsEarned} 🪙
+                              {(t.tournamentCoins || 0) > 0 && t.tournamentCoinReasons?.length > 0 && (
+                                <span style={{ opacity: 0.85, fontWeight: 600, marginLeft: 4 }}>
+                                  ({t.tournamentCoinReasons.join(', ')})
+                                </span>
+                              )}
+                            </span>
                           )}
                           {t.isWinner && <span className="ag-pill ag-pill-era" style={{ marginLeft: 8 }}>CHAMPION</span>}
                           {t.disqualified && <span className="ag-pill ag-pill-disq" style={{ marginLeft: 8 }}>DISQUALIFIED</span>}
