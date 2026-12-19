@@ -1,5 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 
+function getOrCreateDeviceId() {
+  try {
+    let id = localStorage.getItem('ag_device_id');
+    if (!id) {
+      id = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID()
+        : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('ag_device_id', id);
+    }
+    return id;
+  } catch {
+    return `dev_mem_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
 export function getInitials(user) {
   const f = String(user?.firstName || user?.teamName || 'P').trim().charAt(0);
   const l = String(user?.lastName || '').trim().charAt(0);
@@ -81,6 +96,7 @@ export function AuctionProfilePill({ user, onOpen, compact = false }) {
 export function AuctionAuthView({
   initialResetToken = '',
   liveAppVersion,
+  kickedNotice = '',
   onLoggedIn,
   onClearResetToken
 }) {
@@ -88,6 +104,7 @@ export function AuctionAuthView({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
+  const [conflictPrompt, setConflictPrompt] = useState(null);
 
   // Login state
   const [loginId, setLoginId] = useState('');
@@ -124,6 +141,7 @@ export function AuctionAuthView({
     setMode(nextMode);
     setErr('');
     setNotice('');
+    setConflictPrompt(null);
   };
 
   async function postAuth(path, body) {
@@ -136,21 +154,45 @@ export function AuctionAuthView({
     return res.json().catch(() => ({ ok: false, error: 'Server returned an unexpected response.' }));
   }
 
-  async function handleLoginSubmit(e) {
-    e.preventDefault();
+  async function runLogin(forceTakeover = false) {
     setErr('');
     setNotice('');
     setBusy(true);
     try {
-      const data = await postAuth('/login', { identifier: loginId, password: loginPass });
+      const idToSend = forceTakeover && conflictPrompt ? conflictPrompt.identifier : loginId;
+      const passToSend = forceTakeover && conflictPrompt ? conflictPrompt.password : loginPass;
+      const data = await postAuth('/login', {
+        identifier: idToSend,
+        password: passToSend,
+        deviceId: getOrCreateDeviceId(),
+        clientVersion: liveAppVersion,
+        forceTakeover
+      });
+      if (data.sessionConflict && !forceTakeover) {
+        setConflictPrompt({
+          identifier: idToSend,
+          password: passToSend,
+          inActiveGame: Boolean(data.inActiveGame),
+          activeRoom: data.activeRoom || null,
+          otherDevice: data.otherDevice || 'another device',
+          message: data.error
+        });
+        return;
+      }
       if (!data.ok) {
         setErr(data.error || 'Login failed.');
         return;
       }
-      onLoggedIn(data.user, data.token);
+      setConflictPrompt(null);
+      onLoggedIn(data.user, data.token, data.resumeSession || null);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    await runLogin(false);
   }
 
   async function handleRegisterSubmit(e) {
@@ -255,7 +297,49 @@ export function AuctionAuthView({
         </header>
 
         <div className="ag-card ag-auth-panel">
-          {mode === 'login' && (
+          {kickedNotice && !conflictPrompt && (
+            <div className="ag-error" style={{ marginBottom: 14 }}>
+              {kickedNotice}
+            </div>
+          )}
+
+          {mode === 'login' && conflictPrompt && (
+            <div>
+              <div className="ag-tag" style={{ color: '#fbbf24' }}>ACTIVE SESSION ON ANOTHER DEVICE</div>
+              <h2 style={{ margin: '8px 0 6px' }}>
+                {conflictPrompt.inActiveGame ? 'Move Active Game Here?' : 'Continue on This Device?'}
+              </h2>
+              <p className="ag-muted-xs" style={{ marginBottom: 12, lineHeight: 1.55 }}>
+                {conflictPrompt.message}
+              </p>
+              {conflictPrompt.activeRoom && (
+                <div className="ag-locked-team-box" style={{ marginBottom: 14 }}>
+                  <strong>Room {conflictPrompt.activeRoom.roomId} • {conflictPrompt.activeRoom.phase}</strong>
+                  <span>{conflictPrompt.activeRoom.teamName} • {conflictPrompt.otherDevice}</span>
+                </div>
+              )}
+              <div className="ag-stack">
+                <button
+                  type="button"
+                  className="ag-btn ag-btn-gold ag-btn-lg"
+                  disabled={busy}
+                  onClick={() => runLogin(true)}
+                >
+                  {busy ? 'Transferring Game...' : 'Yes, Continue Here'}
+                </button>
+                <button
+                  type="button"
+                  className="ag-btn ag-btn-cyan-outline"
+                  disabled={busy}
+                  onClick={() => setConflictPrompt(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {mode === 'login' && !conflictPrompt && (
             <>
               <div className="ag-tag">PLAYER SIGN IN</div>
               <h2 style={{ margin: '8px 0 4px' }}>Log In to Play</h2>

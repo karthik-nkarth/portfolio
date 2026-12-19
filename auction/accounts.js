@@ -153,6 +153,7 @@ export function buildPublicUser(user) {
     teamName: user.teamName,
     status: user.status,
     coins: Number(user.coins || 0),
+    sessionSig: user.activeSessionId ? String(user.activeSessionId).slice(-10) : null,
     hasAvatar: Boolean(user.avatarUpdatedAt),
     avatarVersion: user.avatarUpdatedAt || 0,
     badge,
@@ -173,6 +174,18 @@ export function buildPublicUser(user) {
       favoriteCaptain
     }
   };
+}
+
+function parseDeviceLabel(userAgent = '') {
+  const ua = String(userAgent || '');
+  if (!ua) return 'another device';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android Mobile';
+  if (/Windows/i.test(ua)) return 'Windows PC';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac';
+  if (/Linux/i.test(ua)) return 'Linux PC';
+  return 'another device';
 }
 
 function escapeHtml(str) {
@@ -246,7 +259,8 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
         uid: user.emailKey,
         email: user.email,
         teamName: user.teamName,
-        tv: Number(user.tokenVersion || 1)
+        tv: Number(user.tokenVersion || 1),
+        sid: user.activeSessionId || null
       },
       getJwtSecret(),
       { expiresIn: SESSION_TTL }
@@ -260,6 +274,19 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     } catch {
       return null;
     }
+  }
+
+  function readSessionFromRequest(req) {
+    const authHdr = String(req?.headers?.authorization || '');
+    const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : null;
+    const token = bearer || req?.cookies?.auction_user_token || req?.body?.authToken || null;
+    const decoded = verifySessionToken(token);
+    if (!decoded?.uid) return null;
+    return {
+      emailKey: decoded.uid,
+      tv: Number(decoded.tv || 1),
+      sid: decoded.sid || null
+    };
   }
 
   async function sendMailSafe({ to, subject, html }) {
@@ -503,7 +530,15 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     };
   }
 
-  async function login({ identifier, email, password }) {
+  async function login({
+    identifier,
+    email,
+    password,
+    deviceId = null,
+    userAgent = '',
+    forceTakeover = false,
+    findActiveRoom = null
+  }) {
     const rawId = String(identifier || email || '').trim();
     const rawPass = String(password ?? '');
     if (!rawId || !rawPass) {
@@ -533,12 +568,63 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
       return { error: 'Your registration was declined by the admin.' };
     }
 
-    const token = signSessionToken(user);
+    const cleanDeviceId = String(deviceId || '').trim().slice(0, 64) || null;
+    const deviceLabel = parseDeviceLabel(userAgent);
+    const activeRoom = typeof findActiveRoom === 'function'
+      ? await findActiveRoom(user.emailKey).catch(() => null)
+      : null;
+    const isDifferentDevice = !cleanDeviceId || !user.activeDeviceId || user.activeDeviceId !== cleanDeviceId;
+    const hasOtherActiveSession = Boolean(user.activeSessionId && isDifferentDevice);
+
+    if (!forceTakeover && hasOtherActiveSession) {
+      const otherDev = user.activeDeviceLabel || 'another device';
+      const msg = activeRoom
+        ? `Your account is currently playing in Room ${activeRoom.roomId} on ${otherDev}. Continuing here will remove your game from that device and resume it on this device.`
+        : `Your account is currently logged in on ${otherDev}. Continuing here will sign out the other device and return it to the login screen.`;
+      return {
+        ok: false,
+        status: 200,
+        sessionConflict: true,
+        inActiveGame: Boolean(activeRoom),
+        activeRoom,
+        otherDevice: otherDev,
+        error: msg
+      };
+    }
+
+    const nextSessionId = crypto.randomBytes(16).toString('hex');
+    const now = Date.now();
+    const txRes = await runUserTx(user.emailKey, (draft) => {
+      draft.tokenVersion = Number(draft.tokenVersion || 1) + 1;
+      draft.activeSessionId = nextSessionId;
+      draft.activeDeviceId = cleanDeviceId || nextSessionId;
+      draft.activeDeviceLabel = deviceLabel;
+      draft.activeSessionAt = now;
+      draft.updatedAt = now;
+    });
+    if (txRes.error) return txRes;
+
+    const token = signSessionToken(txRes.user);
     return {
       ok: true,
       token,
-      user: buildPublicUser(user)
+      nextSessionId,
+      user: buildPublicUser(txRes.user)
     };
+  }
+
+  async function logout({ emailKey, sid } = {}) {
+    if (!emailKey) return { ok: true };
+    await runUserTx(emailKey, (draft) => {
+      if (sid && draft.activeSessionId && draft.activeSessionId !== sid) {
+        return { noChange: true };
+      }
+      draft.activeSessionId = null;
+      draft.activeDeviceId = null;
+      draft.activeDeviceLabel = null;
+      draft.updatedAt = Date.now();
+    }).catch(() => {});
+    return { ok: true };
   }
 
   async function forgotPassword({ email, baseUrl }) {
@@ -617,17 +703,25 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     return { ok: true, message: 'Password updated! You can now log in with your new password.' };
   }
 
-  async function authenticateRequest(req) {
-    const authHdr = String(req.headers?.authorization || '');
-    const bearer = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : null;
-    const token = bearer || req.cookies?.auction_user_token || req.body?.authToken || null;
-    const decoded = verifySessionToken(token);
-    if (!decoded?.uid) return null;
+  async function authenticateRequestDetailed(req) {
+    const sess = readSessionFromRequest(req);
+    if (!sess?.emailKey) return { user: null, sessionReplaced: false, error: null };
 
-    const user = await readNode(USERS_NODE, memoryUsers, decoded.uid);
-    if (!user || user.status !== 'APPROVED') return null;
-    if (Number(decoded.tv || 1) !== Number(user.tokenVersion || 1)) return null;
-    return user;
+    const user = await readNode(USERS_NODE, memoryUsers, sess.emailKey);
+    if (!user || user.status !== 'APPROVED') return { user: null, sessionReplaced: false, error: null };
+    if (sess.tv !== Number(user.tokenVersion || 1) || (user.activeSessionId && sess.sid !== user.activeSessionId)) {
+      return {
+        user: null,
+        sessionReplaced: true,
+        error: 'You were signed out because your account continued on another device.'
+      };
+    }
+    return { user, sessionReplaced: false, error: null };
+  }
+
+  async function authenticateRequest(req) {
+    const res = await authenticateRequestDetailed(req);
+    return res.user;
   }
 
   async function updateProfile({ emailKey, firstName, lastName, teamName }) {
@@ -799,8 +893,11 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     verifyOtp,
     processAdminDecision,
     login,
+    logout,
     forgotPassword,
     resetPassword,
+    readSessionFromRequest,
+    authenticateRequestDetailed,
     authenticateRequest,
     updateProfile,
     saveAvatar,

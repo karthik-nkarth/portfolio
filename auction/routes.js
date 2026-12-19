@@ -146,16 +146,37 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/auth/login', async (req, res) => {
     try {
-      const out = await accounts.login(req.body || {});
+      const out = await accounts.login({
+        ...(req.body || {}),
+        userAgent: req.headers['user-agent'] || '',
+        findActiveRoom: (emailKey) => service.findActiveSeatForAccount(emailKey)
+      });
+      if (out.sessionConflict) {
+        return res.status(200).json(out);
+      }
       if (out.error) return res.status(out.status || 401).json({ ok: false, error: out.error, pendingApproval: Boolean(out.pendingApproval) });
       setSessionCookie(res, out.token);
-      res.json(out);
+      const resumeSession = await service.takeoverSeatForAccount({
+        emailKey: out.user.emailKey,
+        nextSessionId: out.nextSessionId,
+        clientVersion: req.body?.clientVersion || null
+      }).catch(() => null);
+      res.json({
+        ok: true,
+        token: out.token,
+        user: out.user,
+        resumeSession: resumeSession || null
+      });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to log in.' });
     }
   });
 
-  router.post('/auth/logout', (_req, res) => {
+  router.post('/auth/logout', async (req, res) => {
+    try {
+      const sess = accounts.readSessionFromRequest(req);
+      if (sess?.emailKey) await accounts.logout(sess);
+    } catch {}
     res.clearCookie('auction_user_token');
     res.json({ ok: true });
   });
@@ -183,9 +204,16 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
   router.get('/auth/me', async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
-      const user = await accounts.authenticateRequest(req);
-      if (!user) return res.status(401).json({ ok: false, authRequired: true });
-      res.json({ ok: true, user: buildPublicUser(user) });
+      const authRes = await accounts.authenticateRequestDetailed(req);
+      if (!authRes.user) {
+        return res.status(401).json({
+          ok: false,
+          authRequired: true,
+          sessionReplaced: Boolean(authRes.sessionReplaced),
+          ...(authRes.error ? { error: authRes.error } : {})
+        });
+      }
+      res.json({ ok: true, user: buildPublicUser(authRes.user) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to verify session.' });
     }
@@ -291,7 +319,8 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
       if (!user) {
         return res.status(401).json({ ok: false, authRequired: true, error: 'Please log in with an admin-approved account to host a room.' });
       }
-      const pubAccount = buildPublicUser(user);
+      const sess = accounts.readSessionFromRequest(req);
+      const pubAccount = { ...buildPublicUser(user), sessionId: sess?.sid || user.activeSessionId || null };
       const result = await service.createRoom({
         hostName: pubAccount.teamName,
         clientVersion: req.body?.clientVersion,
@@ -310,7 +339,8 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
       if (!user) {
         return res.status(401).json({ ok: false, authRequired: true, error: 'Please log in with an admin-approved account to join a room.' });
       }
-      const pubAccount = buildPublicUser(user);
+      const sess = accounts.readSessionFromRequest(req);
+      const pubAccount = { ...buildPublicUser(user), sessionId: sess?.sid || user.activeSessionId || null };
       const result = await service.joinRoom({
         ...(req.body || {}),
         teamName: pubAccount.teamName,
@@ -330,8 +360,10 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/leave', async (req, res) => {
     try {
-      const result = await service.leaveRoom({ ...(req.body || {}), meta: clientMeta(req) });
-      if (result?.error) return res.status(result.status || 403).json({ ok: false, error: result.error });
+      const result = await service.leaveRoom({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req), meta: clientMeta(req) });
+      if (result?.error) {
+        return res.status(result.status || 403).json({ ok: false, error: result.error, authRequired: Boolean(result.authRequired), sessionReplaced: Boolean(result.sessionReplaced) });
+      }
       res.json({ ok: true });
     } catch {
       res.status(500).json({ ok: false });
@@ -378,8 +410,19 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       const { roomId, teamId, v, fresh, delta, kl, kp, cv } = req.query;
-      const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1', teamId, clientAppVersion: cv });
-      if (result.error) return res.status(result.status || 404).json({ ok: false, error: result.error, appVersion: AUCTION_APP_VERSION, quotaExceeded: Boolean(result.quotaExceeded), expired: Boolean(result.expired) });
+      const reqSession = accounts.readSessionFromRequest(req);
+      const result = await service.getState({ roomId, clientVersion: v, fresh: fresh === '1', teamId, clientAppVersion: cv, reqSession });
+      if (result.error) {
+        return res.status(result.status || 404).json({
+          ok: false,
+          error: result.error,
+          appVersion: AUCTION_APP_VERSION,
+          quotaExceeded: Boolean(result.quotaExceeded),
+          expired: Boolean(result.expired),
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced)
+        });
+      }
       if (result.unchanged) return res.json({ ok: true, unchanged: true, appVersion: AUCTION_APP_VERSION });
       const serOpts = delta === '1' ? { delta: true, knownLot: kl, knownPhase: kp } : {};
       res.json({ ok: true, state: serializeRoom(result.room, teamId || null, serOpts) });
@@ -391,6 +434,7 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
   router.get('/stream', async (req, res) => {
     const { roomId, teamId, cv } = req.query;
     if (!roomId) return res.status(400).end();
+    const reqSession = accounts.readSessionFromRequest(req);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -411,6 +455,19 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
         res.end();
         return;
       }
+      if (teamId && teamId !== 'SPECTATOR') {
+        const viewerTeam = (room.teams || []).find((t) => t.id === teamId);
+        if (viewerTeam?.activeSessionId && reqSession?.sid !== viewerTeam.activeSessionId) {
+          closed = true;
+          try {
+            res.write(`event: room_error\ndata: ${JSON.stringify({ error: 'You were signed out because your game continued on another device.', authRequired: true, sessionReplaced: true })}\n\n`);
+          } catch {}
+          clearInterval(heartbeat);
+          unsub();
+          res.end();
+          return;
+        }
+      }
       const ver = room.version || 0;
       if (ver <= lastSentVer) return;
       lastSentVer = ver;
@@ -422,13 +479,14 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
     const unsub = service.subscribeRoom(roomId, pushRoom);
     try {
-      if (teamId && teamId !== 'SPECTATOR') {
-        await service.syncTeamVersion({ roomId, teamId, clientAppVersion: cv }).catch(() => {});
-      }
-      const init = await service.getState({ roomId, teamId, clientAppVersion: cv });
-      if (init?.room) pushRoom(init.room);
-      else if (init?.error) {
-        res.write(`event: room_error\ndata: ${JSON.stringify({ error: init.error, expired: Boolean(init.expired) })}\n\n`);
+      const init = await service.getState({ roomId, teamId, clientAppVersion: cv, reqSession });
+      if (init?.room) {
+        if (teamId && teamId !== 'SPECTATOR') {
+          await service.syncTeamVersion({ roomId, teamId, clientAppVersion: cv }).catch(() => {});
+        }
+        pushRoom(init.room);
+      } else if (init?.error) {
+        res.write(`event: room_error\ndata: ${JSON.stringify({ error: init.error, expired: Boolean(init.expired), authRequired: Boolean(init.authRequired), sessionReplaced: Boolean(init.sessionReplaced) })}\n\n`);
       }
     } catch {}
 
@@ -447,8 +505,16 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/start', async (req, res) => {
     try {
-      const result = await service.startGame(req.body || {});
-      if (result.error) return res.status(result.status || 400).json({ ok: false, error: result.error, quotaExceeded: Boolean(result.quotaExceeded) });
+      const result = await service.startGame({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
+      if (result.error) {
+        return res.status(result.status || 400).json({
+          ok: false,
+          error: result.error,
+          quotaExceeded: Boolean(result.quotaExceeded),
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced)
+        });
+      }
 
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
@@ -459,8 +525,15 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/ready', async (req, res) => {
     try {
-      const result = await service.markReady(req.body || {});
-      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      const result = await service.markReady({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
+      if (result.error) {
+        return res.status(result.status || 400).json({
+          ok: false,
+          error: result.error,
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced)
+        });
+      }
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, state: result.room ? serializeRoom(result.room, req.body?.teamId) : undefined });
     } catch {
@@ -470,13 +543,15 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/bid', async (req, res) => {
     try {
-      const result = await service.placeBid(req.body || {});
+      const result = await service.placeBid({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
       if (result.error) {
-        const httpStatus = result.status === 403 || result.status === 503 ? result.status : 200;
+        const httpStatus = (result.status === 401 || result.status === 403 || result.status === 503) ? result.status : 200;
         return res.status(httpStatus).json({
           ok: false,
           appVersion: AUCTION_APP_VERSION,
           error: result.error,
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced),
           concurrentReject: Boolean(result.concurrentReject),
           state: result.latestRoom ? serializeRoom(result.latestRoom, req.body?.teamId) : undefined
         });
@@ -489,8 +564,16 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/skip', async (req, res) => {
     try {
-      const result = await service.skipLot(req.body || {});
-      if (result.error) return res.status(400).json({ ok: false, error: result.error, state: result.latestRoom ? serializeRoom(result.latestRoom, req.body?.teamId) : undefined });
+      const result = await service.skipLot({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
+      if (result.error) {
+        return res.status(result.sessionReplaced ? 401 : 400).json({
+          ok: false,
+          error: result.error,
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced),
+          state: result.latestRoom ? serializeRoom(result.latestRoom, req.body?.teamId) : undefined
+        });
+      }
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to skip lot.' });
@@ -499,8 +582,15 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/pause', async (req, res) => {
     try {
-      const result = await service.togglePause(req.body || {});
-      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      const result = await service.togglePause({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
+      if (result.error) {
+        return res.status(result.sessionReplaced ? 401 : 400).json({
+          ok: false,
+          error: result.error,
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced)
+        });
+      }
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to update pause state.' });
@@ -523,8 +613,15 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/roles/submit', async (req, res) => {
     try {
-      const result = await service.submitRoles(req.body || {});
-      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      const result = await service.submitRoles({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
+      if (result.error) {
+        return res.status(result.sessionReplaced ? 401 : 400).json({
+          ok: false,
+          error: result.error,
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced)
+        });
+      }
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to save roles.' });
@@ -533,8 +630,15 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
 
   router.post('/analyze', async (req, res) => {
     try {
-      const result = await service.analyzeTeams(req.body || {});
-      if (result.error) return res.status(400).json({ ok: false, error: result.error });
+      const result = await service.analyzeTeams({ ...(req.body || {}), reqSession: accounts.readSessionFromRequest(req) });
+      if (result.error) {
+        return res.status(result.sessionReplaced ? 401 : 400).json({
+          ok: false,
+          error: result.error,
+          authRequired: Boolean(result.authRequired),
+          sessionReplaced: Boolean(result.sessionReplaced)
+        });
+      }
       res.json({ ok: true, state: serializeRoom(result.room, req.body?.teamId) });
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to analyze teams.' });

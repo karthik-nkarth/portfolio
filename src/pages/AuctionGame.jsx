@@ -753,6 +753,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   const [joinName, setJoinName] = useState(() => initialBridge?.joinName ?? '');
   const [spectateMode, setSpectateMode] = useState(() => initialBridge?.spectateMode ?? false);
   const [landingErr, setLandingErr] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [bidErr, setBidErr] = useState('');
   const [roleErr, setRoleErr] = useState('');
   const [modalTeamId, setModalTeamId] = useState(() => initialBridge?.modalTeamId ?? null);
@@ -1170,7 +1171,27 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     }
   }
 
-  function handleAuthSuccess(nextUser, nextToken) {
+  function handleSessionReplaced(message = '') {
+    setShowProfileModal(false);
+    setModalTeamId(null);
+    setShowQuitModal(false);
+    setInspectedPlayer(null);
+    setInspectedMetric(null);
+    setAuthUser(null);
+    setAuthToken('');
+    authTokenRef.current = '';
+    saveAuthStorage(null, '');
+    clearSavedGame();
+    resetClientSyncRefs();
+    setState(null);
+    setRoomId(null);
+    setTeamId(null);
+    setLandingErr('');
+    setAuthNotice(message || 'You were signed out because your account continued on another device.');
+  }
+
+  function handleAuthSuccess(nextUser, nextToken, resumeSession = null) {
+    setAuthNotice('');
     setAuthUser(nextUser);
     if (nextToken) {
       setAuthToken(nextToken);
@@ -1180,6 +1201,10 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       saveAuthStorage(nextUser);
     }
     setLandingErr('');
+    if (resumeSession?.state) {
+      resetClientSyncRefs();
+      applyNewState(resumeSession.state, resumeSession.teamId || null, true, resumeSession.secretToken || null);
+    }
   }
 
   async function refreshAuthUser() {
@@ -1194,18 +1219,24 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       if (res.ok && data?.ok && data.user) {
         handleAuthSuccess(data.user, null);
       } else if (res.status === 401 || data?.authRequired) {
-        setAuthUser(null);
-        setAuthToken('');
-        authTokenRef.current = '';
-        saveAuthStorage(null, '');
+        if (data?.sessionReplaced) {
+          handleSessionReplaced(data.error);
+        } else {
+          setAuthUser(null);
+          setAuthToken('');
+          authTokenRef.current = '';
+          saveAuthStorage(null, '');
+        }
       }
     } catch {}
   }
 
   async function handleLogout() {
     try {
-      await fetch('/api/auction/auth/logout', { method: 'POST', credentials: 'include' });
+      const hdrs = authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {};
+      await fetch('/api/auction/auth/logout', { method: 'POST', credentials: 'include', headers: hdrs });
     } catch {}
+    setAuthNotice('');
     setShowProfileModal(false);
     setAuthUser(null);
     setAuthToken('');
@@ -1223,6 +1254,22 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       refreshAuthUser();
     }
   }, []);
+
+  // Keep Landing screen synced so if another device takes over this account, this screen returns to Login
+  useEffect(() => {
+    if (!authUser || state) return;
+    const onCheck = () => {
+      if (!document.hidden) refreshAuthUser();
+    };
+    document.addEventListener('visibilitychange', onCheck);
+    window.addEventListener('focus', onCheck);
+    const id = setInterval(onCheck, 15000);
+    return () => {
+      document.removeEventListener('visibilitychange', onCheck);
+      window.removeEventListener('focus', onCheck);
+      clearInterval(id);
+    };
+  }, [Boolean(authUser), Boolean(state)]);
 
   useEffect(() => {
     if (state?.phase !== 'ANALYZED' || !authTokenRef.current) return;
@@ -1253,11 +1300,9 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     });
     const data = await res.json();
     const t1 = Date.now();
-    if (res.status === 401 || data?.authRequired) {
-      setAuthUser(null);
-      setAuthToken('');
-      authTokenRef.current = '';
-      saveAuthStorage(null, '');
+    if (res.status === 401 || data?.authRequired || data?.sessionReplaced) {
+      handleSessionReplaced(data?.error);
+      return data;
     }
     checkServerAppVersion(data?.appVersion || data?.state?.appVersion);
     if (data?.state?.serverNow) syncClock(data.state.serverNow, t0, t1);
@@ -1747,13 +1792,18 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     const controller = new AbortController();
     const abortT = setTimeout(() => controller.abort(), 5000);
     try {
+      const hdrs = authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {};
       const res = await fetch(
         `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}&cv=${encodeURIComponent(liveVersionRef.current)}${deltaQs}${forceFresh ? `&fresh=1&_t=${t0}` : ''}`,
-        { cache: 'no-store', signal: controller.signal }
+        { cache: 'no-store', credentials: 'include', headers: hdrs, signal: controller.signal }
       );
       clearTimeout(abortT);
       const data = await res.json().catch(() => ({}));
       const t1 = Date.now();
+      if (res.status === 401 || data?.sessionReplaced || data?.authRequired) {
+        handleSessionReplaced(data?.error);
+        return { authRequired: true };
+      }
       if (res.status === 404 && data?.expired) {
         clearSavedGame();
         setState(null);
@@ -1819,7 +1869,9 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       clearTimeout(startupTimeout);
       try {
         const d = JSON.parse(ev.data || '{}');
-        if (d.expired) {
+        if (d.sessionReplaced || d.authRequired) {
+          handleSessionReplaced(d.error);
+        } else if (d.expired) {
           clearSavedGame();
           setState(null);
           setRoomId(null);
@@ -1856,6 +1908,11 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
         if (!firstPulseSeen) {
           firstPulseSeen = true;
           setLiveSocketActive(true);
+        }
+        const mySig = authUserRef.current?.sessionSig;
+        if (teamId && teamId !== 'SPECTATOR' && mySig && pulse?.ss?.[teamId] && pulse.ss[teamId] !== mySig) {
+          handleSessionReplaced('You were signed out because your game continued on another device.');
+          return;
         }
         const cur = stateRef.current;
         if (!pulse?.v || pulse.v <= versionRef.current) return;
@@ -2007,14 +2064,19 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       const controller = new AbortController();
       const abortT = setTimeout(() => controller.abort(), 5000);
       try {
+        const hdrs = authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {};
         const res = await fetch(
           `/api/auction/state?roomId=${encodeURIComponent(roomId)}&teamId=${encodeURIComponent(teamId)}&v=${queryV}&cv=${encodeURIComponent(liveVersionRef.current)}${deltaQs}${isFreshReq ? `&fresh=1&_t=${t0}` : ''}`,
-          { cache: 'no-store', signal: controller.signal }
+          { cache: 'no-store', credentials: 'include', headers: hdrs, signal: controller.signal }
         );
         clearTimeout(abortT);
         const data = await res.json().catch(() => ({}));
         const t1 = Date.now();
         if (!alive) return;
+        if (res.status === 401 || data?.sessionReplaced || data?.authRequired) {
+          handleSessionReplaced(data?.error);
+          return;
+        }
         if (res.status === 503 || data?.quotaExceeded) {
           setQuotaPaused(true);
           setReconnecting(false);
@@ -2482,6 +2544,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       <AuctionAuthView
         initialResetToken={resetToken}
         liveAppVersion={liveAppVersion}
+        kickedNotice={authNotice}
         onLoggedIn={handleAuthSuccess}
         onClearResetToken={() => {
           setResetToken('');

@@ -206,6 +206,32 @@ function verifyTeamSecret(team, secretToken) {
   return Boolean(secretToken && secretToken === team.secret);
 }
 
+function checkSeatAccess(team, secretToken, reqSession = undefined) {
+  if (!team) return { ok: false, status: 404, error: 'Team not found in this room.' };
+  if (team.activeSessionId && reqSession !== undefined && reqSession?.sid !== team.activeSessionId) {
+    return {
+      ok: false,
+      status: 401,
+      authRequired: true,
+      sessionReplaced: true,
+      error: 'You were signed out because your game continued on another device.'
+    };
+  }
+  if (!verifyTeamSecret(team, secretToken)) {
+    if (team.activeSessionId) {
+      return {
+        ok: false,
+        status: 401,
+        authRequired: true,
+        sessionReplaced: true,
+        error: 'You were signed out because your game continued on another device.'
+      };
+    }
+    return { ok: false, status: 403, error: 'Unauthorized action for this team seat.' };
+  }
+  return { ok: true };
+}
+
 function getMinIncrementForBidCount(bidCount) {
   if (bidCount >= 12) return 1000;
   if (bidCount >= 8) return 500;
@@ -2151,6 +2177,12 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     }
     const activeTeamsCount = (room.teams || []).filter((t) => !t.quit).length;
     const confirmedRolesCount = (room.teams || []).filter((t) => !t.quit && !t.disqualified && t.roles?.confirmed).length;
+    const sessionSigs = {};
+    for (const t of room.teams || []) {
+      if (!t.quit && t.activeSessionId) {
+        sessionSigs[t.id] = String(t.activeSessionId).slice(-10);
+      }
+    }
     return {
       v: room.version || 1,
       p: room.phase,
@@ -2158,6 +2190,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       tc: activeTeamsCount,
       ht: room.hostTeamId || null,
       rc: confirmedRolesCount,
+      ss: sessionSigs,
       hb: room.highestBid ?? null,
       hbi: room.highestBidderId || null,
       bc: room.bidCount || 0,
@@ -2189,7 +2222,11 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     const lotNum = room.lotIndex >= 0 ? room.lotIndex + 1 : 0;
     const activeTeamsCount = (room.teams || []).filter((t) => !t.quit).length;
     const confirmedRolesCount = (room.teams || []).filter((t) => !t.quit && !t.disqualified && t.roles?.confirmed).length;
-    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}|${(room.skippedTeamIds || []).length}|${(room.readyTeamIds || []).length}|${activeTeamsCount}|${confirmedRolesCount}|${room.hostTeamId || ''}`;
+    const sessionSigStr = (room.teams || [])
+      .filter((t) => !t.quit && t.activeSessionId)
+      .map((t) => `${t.id}:${String(t.activeSessionId).slice(-10)}`)
+      .join(',');
+    const sig = `${room.version || 1}|${room.phase}|${lotNum}|${room.highestBid ?? ''}|${room.highestBidderId || ''}|${room.bidCount || 0}|${room.paused ? 1 : 0}|${(room.skippedTeamIds || []).length}|${(room.readyTeamIds || []).length}|${activeTeamsCount}|${confirmedRolesCount}|${room.hostTeamId || ''}|${sessionSigStr}`;
     if (lastLivePulseSig.get(room.roomId) === sig) return;
     lastLivePulseSig.set(room.roomId, sig);
     try {
@@ -2513,6 +2550,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         id: teamId, secret: hostSecret, name: cleanName, isHost: true, quit: false, kicked: false,
         joinedAt: Date.now(),
         accountEmailKey: account?.emailKey || null,
+        activeSessionId: account?.sessionId || null,
         accountStats: account?.stats
           ? { gamesPlayed: account.stats.gamesPlayed || 0, wins: account.stats.wins || 0, winPct: account.stats.winPct || 0 }
           : null,
@@ -2567,13 +2605,23 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         return { noBump: true };
       }
       let existing = reconnectToken ? room.teams.find((t) => t.id === reconnectToken) : null;
+      if (!existing && account?.emailKey && account?.sessionId) {
+        existing = room.teams.find(
+          (t) =>
+            t.accountEmailKey === account.emailKey &&
+            t.activeSessionId === account.sessionId &&
+            !t.quit &&
+            !t.kicked
+        ) || null;
+      }
       if (existing) {
         if (existing.kicked) {
           return { error: 'You were kicked from this room by the host and cannot rejoin.', status: 403 };
         }
-        if (!verifyTeamSecret(existing, secretToken)) {
+        if (!verifyTeamSecret(existing, secretToken) && !(account?.sessionId && existing.activeSessionId === account.sessionId)) {
           return { error: 'This team seat is protected by another active session.' };
         }
+        if (account?.sessionId) existing.activeSessionId = account.sessionId;
         if (account?.stats) {
           existing.accountStats = { gamesPlayed: account.stats.gamesPlayed || 0, wins: account.stats.wins || 0, winPct: account.stats.winPct || 0 };
           existing.badge = account.badge || null;
@@ -2625,6 +2673,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         id: assignedTeamId, secret: assignedSecret, name: cleanName, isHost: false, quit: false, kicked: false,
         joinedAt: Date.now(),
         accountEmailKey: account?.emailKey || null,
+        activeSessionId: account?.sessionId || null,
         accountStats: account?.stats
           ? { gamesPlayed: account.stats.gamesPlayed || 0, wins: account.stats.wins || 0, winPct: account.stats.winPct || 0 }
           : null,
@@ -2642,16 +2691,17 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     return { room: out.room, teamId: assignedTeamId, secretToken: assignedSecret };
   }
 
-  async function leaveRoom({ roomId, teamId, secretToken, meta = null }) {
+  async function leaveRoom({ roomId, teamId, secretToken, reqSession = undefined, meta = null }) {
     if (!teamId || teamId === 'SPECTATOR') return { ok: true };
     return runRoomTx(roomId, (room) => {
       const idx = room.teams.findIndex((t) => t.id === teamId);
       if (idx === -1) return { noBump: true };
       const team = room.teams[idx];
-      if (!verifyTeamSecret(team, secretToken)) {
+      const access = checkSeatAccess(team, secretToken, reqSession);
+      if (!access.ok) {
         console.warn(`[AUCTION LEAVE BLOCKED] room=${roomId} team=${team.name} (${team.id})`);
         appendRoomAudit(room, { type: 'LEAVE_BLOCKED', teamId: team.id, teamName: team.name, meta });
-        return { error: 'Unauthorized action for this team seat.', status: 403 };
+        return { error: access.error, status: access.status, authRequired: Boolean(access.authRequired), sessionReplaced: Boolean(access.sessionReplaced) };
       }
 
       if (room.phase === 'ANALYZED') {
@@ -2762,11 +2812,13 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     return { room: out.room, secretToken: nextSecret };
   }
 
-  async function startGame({ roomId, teamId, secretToken, clientVersion }) {
+  async function startGame({ roomId, teamId, secretToken, clientVersion, reqSession = undefined }) {
     const cleanClientVer = sanitizeClientVersion(clientVersion);
     return runRoomTx(roomId, (room) => {
       const sender = room.teams.find((t) => t.id === teamId);
-      if (!sender?.isHost || !verifyTeamSecret(sender, secretToken)) return { error: 'Only the room host can start the auction.' };
+      const access = checkSeatAccess(sender, secretToken, reqSession);
+      if (!access.ok) return { error: access.error, status: access.status, authRequired: Boolean(access.authRequired), sessionReplaced: Boolean(access.sessionReplaced) };
+      if (!sender?.isHost) return { error: 'Only the room host can start the auction.' };
       if (cleanClientVer) syncTeamClientVersion(room, sender.id, cleanClientVer);
       if (room.phase !== 'LOBBY') return { error: 'Game has already started.' };
       if (room.teams.length < MIN_PLAYERS) return { error: `At least ${MIN_PLAYERS} teams are required to start.` };
@@ -2808,13 +2860,16 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function markReady({ roomId, teamId, secretToken, forceCountdown = false, clientVersion }) {
+  async function markReady({ roomId, teamId, secretToken, forceCountdown = false, clientVersion, reqSession = undefined }) {
     const cleanClientVer = sanitizeClientVersion(clientVersion) || 'older';
     return runRoomTx(roomId, (room) => {
       if (room.phase !== 'PRE_START') return { noBump: true };
       const active = room.teams.filter((t) => !t.quit);
       const sender = room.teams.find((t) => t.id === teamId);
-      if (sender && !verifyTeamSecret(sender, secretToken)) return { error: 'Unauthorized action.', status: 403 };
+      if (sender) {
+        const access = checkSeatAccess(sender, secretToken, reqSession);
+        if (!access.ok) return { error: access.error, status: access.status, authRequired: Boolean(access.authRequired), sessionReplaced: Boolean(access.sessionReplaced) };
+      }
       const ready = new Set(room.readyTeamIds || []);
       let changed = false;
 
@@ -2846,10 +2901,14 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function placeBid({ roomId, teamId, secretToken, amount, stepIncrement, expectedBid, expectedBidCount, actionId, playerId, clientVersion }) {
+  async function placeBid({ roomId, teamId, secretToken, amount, stepIncrement, expectedBid, expectedBidCount, actionId, playerId, clientVersion, reqSession = undefined }) {
     const cleanClientVer = sanitizeClientVersion(clientVersion) || 'older';
     return runRoomTx(roomId, (room) => {
       const teamCheck = room.teams.find((t) => t.id === teamId);
+      const accessCheck = teamCheck ? checkSeatAccess(teamCheck, secretToken, reqSession) : null;
+      if (accessCheck && !accessCheck.ok) {
+        return { error: accessCheck.error, status: accessCheck.status, authRequired: Boolean(accessCheck.authRequired), sessionReplaced: Boolean(accessCheck.sessionReplaced) };
+      }
       if (teamCheck && verifyTeamSecret(teamCheck, secretToken)) {
         syncTeamClientVersion(room, teamCheck.id, cleanClientVer);
         reconcileVersionPause(room);
@@ -2947,10 +3006,14 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     }, { rejectOnContention: true });
   }
 
-  async function skipLot({ roomId, teamId, secretToken, actionId, playerId, clientVersion }) {
+  async function skipLot({ roomId, teamId, secretToken, actionId, playerId, clientVersion, reqSession = undefined }) {
     const cleanClientVer = sanitizeClientVersion(clientVersion) || 'older';
     return runRoomTx(roomId, (room) => {
       const teamCheck = room.teams.find((t) => t.id === teamId);
+      const accessCheck = teamCheck ? checkSeatAccess(teamCheck, secretToken, reqSession) : null;
+      if (accessCheck && !accessCheck.ok) {
+        return { error: accessCheck.error, status: accessCheck.status, authRequired: Boolean(accessCheck.authRequired), sessionReplaced: Boolean(accessCheck.sessionReplaced) };
+      }
       if (teamCheck && verifyTeamSecret(teamCheck, secretToken)) {
         syncTeamClientVersion(room, teamCheck.id, cleanClientVer);
         reconcileVersionPause(room);
@@ -2993,10 +3056,14 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function submitRoles({ roomId, teamId, secretToken, captainId, wicketkeeperId, impactPlayerId, clientVersion }) {
+  async function submitRoles({ roomId, teamId, secretToken, captainId, wicketkeeperId, impactPlayerId, clientVersion, reqSession = undefined }) {
     const cleanClientVer = sanitizeClientVersion(clientVersion) || 'older';
     return runRoomTx(roomId, (room) => {
       const teamCheck = room.teams.find((t) => t.id === teamId);
+      const accessCheck = teamCheck ? checkSeatAccess(teamCheck, secretToken, reqSession) : null;
+      if (accessCheck && !accessCheck.ok) {
+        return { error: accessCheck.error, status: accessCheck.status, authRequired: Boolean(accessCheck.authRequired), sessionReplaced: Boolean(accessCheck.sessionReplaced) };
+      }
       if (teamCheck && verifyTeamSecret(teamCheck, secretToken)) {
         syncTeamClientVersion(room, teamCheck.id, cleanClientVer);
         reconcileVersionPause(room);
@@ -3028,11 +3095,13 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function togglePause({ roomId, teamId, secretToken, pause, clientVersion }) {
+  async function togglePause({ roomId, teamId, secretToken, pause, clientVersion, reqSession = undefined }) {
     const cleanClientVer = sanitizeClientVersion(clientVersion);
     return runRoomTx(roomId, (room) => {
       const sender = room.teams.find((t) => t.id === teamId);
-      if (!sender?.isHost || !verifyTeamSecret(sender, secretToken)) return { error: 'Only the room creator / host can pause or resume the game.' };
+      const access = checkSeatAccess(sender, secretToken, reqSession);
+      if (!access.ok) return { error: access.error, status: access.status, authRequired: Boolean(access.authRequired), sessionReplaced: Boolean(access.sessionReplaced) };
+      if (!sender?.isHost) return { error: 'Only the room creator / host can pause or resume the game.' };
       if (cleanClientVer) syncTeamClientVersion(room, sender.id, cleanClientVer);
       if (!['PRE_START', 'AUCTION', 'LOT_RESULT', 'ROLE_SELECTION'].includes(room.phase)) {
         return { error: 'Pause is available during active auction or role selection.' };
@@ -3052,12 +3121,13 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function analyzeTeams({ roomId, teamId, secretToken }) {
+  async function analyzeTeams({ roomId, teamId, secretToken, reqSession = undefined }) {
     return runRoomTx(roomId, (room) => {
       if (room.paused) return { error: getPausedErrorMessage(room) };
       if (room.phase !== 'ROLE_SELECTION') return { error: 'Auction must finish before analyzing teams.' };
       const sender = room.teams.find((t) => t.id === teamId);
-      if (!sender || !verifyTeamSecret(sender, secretToken)) return { error: 'Unauthorized.' };
+      const access = checkSeatAccess(sender, secretToken, reqSession);
+      if (!access.ok) return { error: access.error, status: access.status, authRequired: Boolean(access.authRequired), sessionReplaced: Boolean(access.sessionReplaced) };
 
       const unconfirmed = room.teams.filter((t) => !t.quit && !t.disqualified && (t.squad?.length || 0) >= MAX_SQUAD_SIZE && !t.roles.confirmed);
       if (unconfirmed.length > 0) {
@@ -3135,12 +3205,101 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  async function getState({ roomId, clientVersion, fresh = false, teamId = null, clientAppVersion = null }) {
+  async function findActiveSeatForAccount(emailKey) {
+    if (!emailKey) return null;
+    const rtdb = getRtdb();
+    const now = Date.now();
+    let roomsList = [];
+    if (!rtdb) {
+      roomsList = Array.from(memoryRooms.values());
+    } else {
+      const got = await rtdb.getWithEtag(COLLECTION).catch(() => null);
+      if (got?.exists && got.data && typeof got.data === 'object') {
+        roomsList = Object.values(got.data).map((raw) => normalizeRtdbRoom(raw)).filter(Boolean);
+      }
+    }
+
+    let best = null;
+    for (const room of roomsList) {
+      if (!room?.roomId) continue;
+      if (room.expiresAt && now >= room.expiresAt) continue;
+      if (Array.isArray(room.kickedEmailKeys) && room.kickedEmailKeys.includes(emailKey)) continue;
+      const seat = (room.teams || []).find(
+        (t) => t.accountEmailKey === emailKey && !t.quit && !t.kicked
+      );
+      if (!seat) continue;
+      const actAt = Number(room.lastActivityAt || room.createdAt || 0);
+      if (!best || actAt > best.actAt) {
+        best = {
+          actAt,
+          roomId: room.roomId,
+          phase: room.phase,
+          teamId: seat.id,
+          teamName: seat.name,
+          round: room.round || 1,
+          lotNumber: room.lotIndex >= 0 ? room.lotIndex + 1 : 0
+        };
+      }
+    }
+    if (!best) return null;
+    const { actAt: _omit, ...summary } = best;
+    return summary;
+  }
+
+  async function takeoverSeatForAccount({ emailKey, nextSessionId, clientVersion = null }) {
+    if (!emailKey || !nextSessionId) return null;
+    const active = await findActiveSeatForAccount(emailKey);
+    if (!active?.roomId) return null;
+    const cleanClientVer = clientVersion ? sanitizeClientVersion(clientVersion) : null;
+    let rotatedSecret = null;
+    let assignedTeamId = active.teamId;
+
+    const out = await runRoomTx(active.roomId, (room) => {
+      const seat = (room.teams || []).find(
+        (t) => (t.id === active.teamId || t.accountEmailKey === emailKey) && !t.quit && !t.kicked
+      );
+      if (!seat) return { noBump: true };
+      seat.secret = generateSecretToken();
+      seat.activeSessionId = nextSessionId;
+      if (cleanClientVer) {
+        syncTeamClientVersion(room, seat.id, cleanClientVer);
+        reconcileVersionPause(room);
+      }
+      rotatedSecret = seat.secret;
+      assignedTeamId = seat.id;
+      appendRoomAudit(room, { type: 'DEVICE_TAKEOVER', teamId: seat.id, teamName: seat.name });
+      return { checkpoint: true };
+    });
+
+    if (!out?.room || !rotatedSecret) return null;
+    return {
+      roomId: out.room.roomId,
+      teamId: assignedTeamId,
+      secretToken: rotatedSecret,
+      state: serializeRoom(out.room, assignedTeamId)
+    };
+  }
+
+  async function getState({ roomId, clientVersion, fresh = false, teamId = null, clientAppVersion = null, reqSession = undefined }) {
     const rtdb = getRtdb();
     const now = Date.now();
     const reportedVer = (teamId && teamId !== 'SPECTATOR')
       ? (sanitizeClientVersion(clientAppVersion) || 'older')
       : null;
+
+    const checkViewerSession = (r) => {
+      if (!teamId || teamId === 'SPECTATOR' || reqSession === undefined) return null;
+      const viewerTeam = (r.teams || []).find((t) => t.id === teamId);
+      if (viewerTeam?.activeSessionId && reqSession?.sid !== viewerTeam.activeSessionId) {
+        return {
+          error: 'You were signed out because your game continued on another device.',
+          status: 401,
+          authRequired: true,
+          sessionReplaced: true
+        };
+      }
+      return null;
+    };
 
     if (!rtdb) {
       const room = memoryRooms.get(roomId);
@@ -3153,6 +3312,8 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           expired: true
         };
       }
+      const sessErr = checkViewerSession(room);
+      if (sessErr) return sessErr;
       const verChanged = syncTeamClientVersion(room, teamId, reportedVer);
       const pauseChanged = reconcileVersionPause(room);
       const timeChanged = advanceTimeIfNeeded(room, roleSelectionTimerMs);
@@ -3209,6 +3370,8 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
         expired: true
       };
     }
+    const sessErr = checkViewerSession(room);
+    if (sessErr) return sessErr;
     const needsVersionSync = needsVersionSyncCheck(room, teamId, reportedVer);
     const needsTimeAdvance = hasDueDeadline(room, now);
 
@@ -3316,5 +3479,5 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  return { createRoom, joinRoom, leaveRoom, kickTeam, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, syncTeamVersion, subscribeRoom, getUnsoldAnalytics };
+  return { createRoom, joinRoom, leaveRoom, kickTeam, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, syncTeamVersion, subscribeRoom, getUnsoldAnalytics, findActiveSeatForAccount, takeoverSeatForAccount };
 }
