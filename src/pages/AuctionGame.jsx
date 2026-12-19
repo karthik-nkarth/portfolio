@@ -1263,7 +1263,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     };
     document.addEventListener('visibilitychange', onCheck);
     window.addEventListener('focus', onCheck);
-    const id = setInterval(onCheck, 15000);
+    const id = setInterval(onCheck, 60000);
     return () => {
       document.removeEventListener('visibilitychange', onCheck);
       window.removeEventListener('focus', onCheck);
@@ -1334,7 +1334,6 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
 
   async function prefetchCardToRam(playerId, forceNewVer = false) {
     if (!playerId) return null;
-    const targetVer = pendingVersionRef.current || liveVersionRef.current;
     const cached = cardStashRef.current.get(playerId);
     if (cached && !forceNewVer) {
       if (cached.__failedAt) {
@@ -1345,34 +1344,26 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     }
     if (cardFetchInFlightRef.current.has(playerId)) return null;
     cardFetchInFlightRef.current.add(playerId);
+    const staticUrl = `/auction-players/${encodeURIComponent(playerId)}.webp`;
     try {
-      const verQs = targetVer !== APP_VERSION ? `&ver=${encodeURIComponent(targetVer)}` : '';
-      const res = await fetch(`/api/auction/card/${encodeURIComponent(playerId)}?v=9${verQs}`);
-      const hdrVer = res.headers.get('X-Auction-Version');
-      if (hdrVer) checkServerAppVersion(hdrVer);
-      if (!res.ok) {
-        cardStashRef.current.set(playerId, { __failedAt: Date.now() });
-        return null;
-      }
-      const data = await res.json().catch(() => null);
-      if (data?.appVersion) checkServerAppVersion(data.appVersion);
-      if (data?.ok && data.card) {
-        cardStashRef.current.set(playerId, data.card);
-        if (data.card.stats) {
-          setLiveStatsMap((prev) => (prev[playerId] ? prev : { ...prev, [playerId]: { stats: data.card.stats, source: 'firebase-card' } }));
-        }
-        if (data.card.imageDataUri) {
-          setCardImgMap((prev) => (prev[playerId] === data.card.imageDataUri ? prev : { ...prev, [playerId]: data.card.imageDataUri }));
-        }
-        return data.card;
-      }
-      cardStashRef.current.set(playerId, { __failedAt: Date.now() });
+      await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => resolve(true);
+        img.onerror = () => reject(new Error('missing-webp'));
+        img.src = staticUrl;
+      });
+      cardStashRef.current.set(playerId, { id: playerId, imageUrl: staticUrl });
+      setCardImgMap((prev) => (prev[playerId] === staticUrl ? prev : { ...prev, [playerId]: staticUrl }));
+      return { id: playerId, imageUrl: staticUrl };
     } catch {
-      cardStashRef.current.set(playerId, { __failedAt: Date.now() });
+      const fallbackUrl = `/api/auction/player-image/${encodeURIComponent(playerId)}?v=9`;
+      cardStashRef.current.set(playerId, { id: playerId, imageUrl: fallbackUrl });
+      setCardImgMap((prev) => (prev[playerId] === fallbackUrl ? prev : { ...prev, [playerId]: fallbackUrl }));
+      return { id: playerId, imageUrl: fallbackUrl };
     } finally {
       cardFetchInFlightRef.current.delete(playerId);
     }
-    return null;
   }
 
   function clearBidLock() {
@@ -1715,11 +1706,11 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     return () => clearTimeout(t);
   }, [showQuitModal]);
 
-  // Check for newly deployed version seamlessly on mount, tab wake, and periodically on Landing / Lobby
+  // Check for newly deployed version seamlessly via static CDN manifest (0 ms serverless CPU!)
   useEffect(() => {
     let alive = true;
     const pingVersion = () => {
-      fetch('/api/auction/version', { cache: 'no-store' })
+      fetch('/auction-manifest.json', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (alive && d?.appVersion) checkServerAppVersion(d.appVersion);
@@ -1732,7 +1723,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     };
     document.addEventListener('visibilitychange', onVis);
     const shouldPollVersion = !state || state?.phase !== 'AUCTION';
-    const id = shouldPollVersion ? setInterval(pingVersion, 15000) : null;
+    const id = shouldPollVersion ? setInterval(pingVersion, 45000) : null;
     return () => {
       alive = false;
       document.removeEventListener('visibilitychange', onVis);
@@ -2015,7 +2006,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       if (!alive) return;
       if (timerId) clearTimeout(timerId);
       if (document.hidden) {
-        timerId = setTimeout(() => runPoll(false), 10000);
+        timerId = setTimeout(() => runPoll(false), 30000);
         return;
       }
       const cur = stateRef.current;
@@ -2023,7 +2014,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       let waitMs = customMs;
       if (waitMs == null) {
         if (liveSocketActive) {
-          waitMs = 15000;
+          waitMs = 45000;
         } else if (cur?.paused) {
           waitMs = 4000;
         } else if (curPhase === 'AUCTION') {
@@ -2178,7 +2169,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       // Quietly check for a newer server version right alongside preloading next cards (activates cleanly on next lot!)
       if (state.lotNumber && lastVerCheckLotRef.current !== state.lotNumber) {
         lastVerCheckLotRef.current = state.lotNumber;
-        fetch('/api/auction/version', { cache: 'no-store' })
+        fetch('/auction-manifest.json', { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
             if (!alive || !d?.appVersion) return;
@@ -3126,7 +3117,17 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
 
                   <div className="ag-centerpiece">
                     <div className="ag-portrait">
-                      <img key={p.id} decoding="async" fetchPriority="high" src={cardImgMap[p.id] || `/api/auction/player-image/${encodeURIComponent(p.id)}?v=9`} alt={p.name} />
+                      <img
+                        key={p.id}
+                        decoding="async"
+                        fetchPriority="high"
+                        src={cardImgMap[p.id] || `/auction-players/${encodeURIComponent(p.id)}.webp`}
+                        onError={(e) => {
+                          const fb = `/api/auction/player-image/${encodeURIComponent(p.id)}?v=9`;
+                          if (!e.currentTarget.src.includes('/api/auction/player-image/')) e.currentTarget.src = fb;
+                        }}
+                        alt={p.name}
+                      />
                     </div>
                     <div className="ag-player-meta">
                       <h2 className="ag-player-name">{p.name}</h2>
@@ -3653,7 +3654,11 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                   >
                     <img
                       className="ag-award-thumb"
-                      src={`/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=9`}
+                      src={`/auction-players/${encodeURIComponent(aw.player.id)}.webp`}
+                      onError={(e) => {
+                        const fb = `/api/auction/player-image/${encodeURIComponent(aw.player.id)}?v=9`;
+                        if (!e.currentTarget.src.includes('/api/auction/player-image/')) e.currentTarget.src = fb;
+                      }}
                       alt={aw.player.name}
                     />
                     <div style={{ minWidth: 0, textAlign: 'left' }}>
@@ -4001,7 +4006,15 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                 <div className="ag-spotlight" />
                 <div className="ag-mini-hero">
                   <div className="ag-mini-portrait">
-                    <img key={inspectedPlayer.id} src={`/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=9`} alt={inspectedPlayer.name} />
+                    <img
+                      key={inspectedPlayer.id}
+                      src={`/auction-players/${encodeURIComponent(inspectedPlayer.id)}.webp`}
+                      onError={(e) => {
+                        const fb = `/api/auction/player-image/${encodeURIComponent(inspectedPlayer.id)}?v=9`;
+                        if (!e.currentTarget.src.includes('/api/auction/player-image/')) e.currentTarget.src = fb;
+                      }}
+                      alt={inspectedPlayer.name}
+                    />
                   </div>
                   <div className="ag-mini-info">
                     <h2 className="ag-mini-name">{inspectedPlayer.name}</h2>

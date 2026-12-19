@@ -111,7 +111,11 @@ export default function TournamentSimModal({
                 {season.awards.orangeCap && (
                   <div className="ag-season-award-card is-orange">
                     <img
-                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.orangeCap.playerId)}?v=9`}
+                      src={`/auction-players/${encodeURIComponent(season.awards.orangeCap.playerId)}.webp`}
+                      onError={(e) => {
+                        const fb = `/api/auction/player-image/${encodeURIComponent(season.awards.orangeCap.playerId)}?v=9`;
+                        if (!e.currentTarget.src.includes('/api/auction/player-image/')) e.currentTarget.src = fb;
+                      }}
                       alt={season.awards.orangeCap.name}
                       className="ag-season-award-img"
                     />
@@ -129,7 +133,11 @@ export default function TournamentSimModal({
                 {season.awards.purpleCap && (
                   <div className="ag-season-award-card is-purple">
                     <img
-                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.purpleCap.playerId)}?v=9`}
+                      src={`/auction-players/${encodeURIComponent(season.awards.purpleCap.playerId)}.webp`}
+                      onError={(e) => {
+                        const fb = `/api/auction/player-image/${encodeURIComponent(season.awards.purpleCap.playerId)}?v=9`;
+                        if (!e.currentTarget.src.includes('/api/auction/player-image/')) e.currentTarget.src = fb;
+                      }}
                       alt={season.awards.purpleCap.name}
                       className="ag-season-award-img"
                     />
@@ -147,7 +155,11 @@ export default function TournamentSimModal({
                 {season.awards.playerOfTournament && (
                   <div className="ag-season-award-card is-mvp">
                     <img
-                      src={`/api/auction/player-image/${encodeURIComponent(season.awards.playerOfTournament.playerId)}?v=9`}
+                      src={`/auction-players/${encodeURIComponent(season.awards.playerOfTournament.playerId)}.webp`}
+                      onError={(e) => {
+                        const fb = `/api/auction/player-image/${encodeURIComponent(season.awards.playerOfTournament.playerId)}?v=9`;
+                        if (!e.currentTarget.src.includes('/api/auction/player-image/')) e.currentTarget.src = fb;
+                      }}
                       alt={season.awards.playerOfTournament.name}
                       className="ag-season-award-img"
                     />
