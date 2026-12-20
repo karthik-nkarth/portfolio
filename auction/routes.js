@@ -39,6 +39,7 @@ function getCachedMasterCard(player) {
     country: player.country,
     isOverseas: player.isOverseas,
     era: player.era,
+    statSource: player.statSource || 'IPL',
     role: player.role,
     displayRole: scouting.displayRole,
     battingStyle: player.battingStyle,

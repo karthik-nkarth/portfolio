@@ -1,3 +1,5 @@
+import { T20I_STATS_OVERRIDES } from './t20iStats.js';
+
 const RAW_PLAYERS = [
   ['kohli', 'Virat Kohli', 'India', 'Modern Star', 'Batsman', 'Top Order', 'None', 'RHB', 'Right-arm medium', 'Virat_Kohli', '2016/2026 Prime • 9,336 Runs & 2026 Final POTM', 282, 9336, 135.2, 40.42, 4, 8.8, 99, 99, 92, 65, 10, 0, 96, 15, 90, 98],
   ['dhoni', 'MS Dhoni', 'India', 'Legend', 'Wicketkeeper', 'Middle Order', 'None', 'RHB', 'Right-arm medium', 'MS_Dhoni', '2013-18 Prime • Finisher & Captain', 277, 5439, 138.2, 38.3, 0, 0, 92, 70, 96, 98, 5, 0, 90, 99, 99, 98],
@@ -421,6 +423,20 @@ function adjustSkillWithBowlingStats(curatedSkill, { economy = 0, bowlingStrikeR
   return adjusted;
 }
 
+function computeBattingExperienceBonus(matches = 0, average = 0, strikeRate = 0) {
+  if (matches >= 100 && (average >= 30 || strikeRate >= 135)) return 3;
+  if (matches >= 70 && (average >= 28 || strikeRate >= 132)) return 2;
+  if (matches >= 45 && (average >= 26 || strikeRate >= 130)) return 1;
+  return 0;
+}
+
+function computeBowlingExperienceBonus(matches = 0, economy = 0, bowlingStrikeRate = 0) {
+  if (matches >= 100 && ((economy > 0 && economy <= 8.0) || (bowlingStrikeRate > 0 && bowlingStrikeRate <= 21))) return 3;
+  if (matches >= 70 && ((economy > 0 && economy <= 8.2) || (bowlingStrikeRate > 0 && bowlingStrikeRate <= 22.5))) return 2;
+  if (matches >= 45 && ((economy > 0 && economy <= 8.4) || (bowlingStrikeRate > 0 && bowlingStrikeRate <= 24))) return 1;
+  return 0;
+}
+
 function adjustBattingRatingsWithStats({
   rawBatting,
   rawTopOrder,
@@ -471,7 +487,8 @@ function adjustBattingRatingsWithStats({
   else if (matches < 36) volAdj -= 2;
 
   const superstarBonus = getSuperstarBonus(rawBatting, matches);
-  const statDriven = statBase + volAdj + superstarBonus;
+  const expBonus = computeBattingExperienceBonus(matches, average, strikeRate);
+  const statDriven = statBase + volAdj + superstarBonus + expBonus;
   const statWeight = 0.90;
 
   let batting = clampRating(30, 99, Math.round(rawBatting * (1 - statWeight) + statDriven * statWeight));
@@ -506,10 +523,22 @@ function computeBasePrice(overall) {
 function expandPlayer(row) {
   const [
     id, name, country, era, role, battingPosition, bowlingType, battingStyle, bowlingStyle,
-    wikiTitle, primeNote, matches, runs, strikeRate, average, wickets, economy,
+    wikiTitle, primeNote, iplMatches, iplRuns, iplStrikeRate, iplAverage, iplWickets, iplEconomy,
     rawBatting, rawTopOrder, rawMiddleOrder, rawLowerOrder, rawPaceBowling, rawSpinBowling, fielding,
     wicketkeeping, captaincy, rawImpact
   ] = row;
+
+  const t20iOverride = T20I_STATS_OVERRIDES[id];
+  const t20iMatches = Number(t20iOverride?.matches || 0);
+  // Use T20I stats when player has >= 15 T20Is AND played more T20Is than IPL matches; otherwise use IPL stats
+  const useT20I = Boolean(t20iOverride && t20iMatches >= 15 && t20iMatches > iplMatches);
+  const statSource = useT20I ? 'T20I' : 'IPL';
+  const matches = useT20I ? Number(t20iOverride.matches || 0) : iplMatches;
+  const runs = useT20I ? Number(t20iOverride.runs || 0) : iplRuns;
+  const strikeRate = useT20I ? Number(t20iOverride.strikeRate || 0) : iplStrikeRate;
+  const average = useT20I ? Number(t20iOverride.average || 0) : iplAverage;
+  const wickets = useT20I ? Number(t20iOverride.wickets || 0) : iplWickets;
+  const economy = useT20I ? Number(t20iOverride.economy || 0) : iplEconomy;
 
   const { batting, topOrder, middleOrder, lowerOrder } = adjustBattingRatingsWithStats({
     rawBatting,
@@ -524,19 +553,22 @@ function expandPlayer(row) {
   });
 
   const rawBowlSkill = Math.max(rawPaceBowling, rawSpinBowling);
-  const bowlingStrikeRate = computeBowlingStrikeRate({
-    matches,
-    wickets,
-    bowlingType,
-    role,
-    bowlSkill: rawBowlSkill
-  });
+  const bowlingStrikeRate = (useT20I && Number(t20iOverride.bowlingStrikeRate || 0) > 0)
+    ? Number(t20iOverride.bowlingStrikeRate)
+    : computeBowlingStrikeRate({
+        matches,
+        wickets,
+        bowlingType,
+        role,
+        bowlSkill: rawBowlSkill
+      });
 
+  const bowlExpBonus = computeBowlingExperienceBonus(matches, economy, bowlingStrikeRate);
   const paceBowling = bowlingType === 'Pace'
-    ? adjustSkillWithBowlingStats(rawPaceBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role })
+    ? clampRating(0, 99, adjustSkillWithBowlingStats(rawPaceBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role }) + (rawPaceBowling >= 60 ? bowlExpBonus : 0))
     : rawPaceBowling;
   const spinBowling = bowlingType === 'Spin'
-    ? adjustSkillWithBowlingStats(rawSpinBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role })
+    ? clampRating(0, 99, adjustSkillWithBowlingStats(rawSpinBowling, { economy, bowlingStrikeRate, wickets, matches, bowlingType, role }) + (rawSpinBowling >= 60 ? bowlExpBonus : 0))
     : rawSpinBowling;
 
   const bowlSkill = Math.max(paceBowling, spinBowling);
@@ -610,6 +642,7 @@ function expandPlayer(row) {
     bowlingStyle,
     wikiTitle,
     primeNote,
+    statSource,
     stats: { matches, runs, strikeRate, average, wickets, economy, bowlingStrikeRate },
     ratings: {
       overall,
@@ -633,9 +666,16 @@ const EXPANDED_POOL = (() => {
   const seenNames = new Set();
   const out = [];
   for (const row of [...RAW_PLAYERS, ...EXTRA_INDIAN_PLAYERS]) {
-    if (row[10] === 'SkipPlaceholder' || Number(row[11] || 0) < 15) continue;
+    if (row[10] === 'SkipPlaceholder') continue;
     const idKey = String(row[0] || '');
     const nameKey = String(row[1] || '').trim().toLowerCase();
+    const countryKey = String(row[2] || '').trim().toLowerCase();
+    // Strictly exclude Pakistani players
+    if (countryKey === 'pakistan') continue;
+    const t20iMatches = Number(T20I_STATS_OVERRIDES[idKey]?.matches || 0);
+    const iplMatches = Number(row[11] || 0);
+    // Include if >= 15 T20I matches OR >= 15 IPL matches
+    if (t20iMatches < 15 && iplMatches < 15) continue;
     if (!idKey || seenIds.has(idKey) || seenNames.has(nameKey)) continue;
     seenIds.add(idKey);
     seenNames.add(nameKey);
@@ -644,18 +684,8 @@ const EXPANDED_POOL = (() => {
   return out;
 })();
 
-// Curate balanced 160-player prime pool (104 Indian + 56 Overseas)
-const CURATED_INDIAN = EXPANDED_POOL
-  .filter((p) => !p.isOverseas)
-  .sort((a, b) => b.ratings.overall - a.ratings.overall)
-  .slice(0, 104);
-
-const CURATED_OVERSEAS = EXPANDED_POOL
-  .filter((p) => p.isOverseas)
-  .sort((a, b) => b.ratings.overall - a.ratings.overall)
-  .slice(0, 56);
-
-const ALL_PLAYERS = [...CURATED_INDIAN, ...CURATED_OVERSEAS];
+// Full qualifying non-Pakistani pool (no artificial 160-player cap)
+const ALL_PLAYERS = [...EXPANDED_POOL].sort((a, b) => b.ratings.overall - a.ratings.overall);
 
 function shuffle(arr) {
   const copy = [...arr];

@@ -3103,6 +3103,17 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                   <div className="ag-card-top">
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                       <span className="ag-pill ag-pill-era">{p.era}</span>
+                      <span
+                        className="ag-pill"
+                        style={{
+                          background: p.statSource === 'T20I' ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 191, 36, 0.16)',
+                          borderColor: p.statSource === 'T20I' ? 'rgba(56, 189, 248, 0.5)' : 'rgba(251, 191, 36, 0.45)',
+                          color: p.statSource === 'T20I' ? '#7dd3fc' : '#fde68a'
+                        }}
+                        title={p.statSource === 'T20I' ? 'Stats based on International T20 (T20I) career' : 'Stats based on IPL career'}
+                      >
+                        {p.statSource === 'T20I' ? 'T20I' : 'IPL'}
+                      </span>
                       <span className={`ag-pill ${p.isOverseas ? 'ag-pill-os' : 'ag-pill-ind'}`}>
                         {p.isOverseas ? `✈️ OS (${p.country})` : 'INDIAN'}
                       </span>

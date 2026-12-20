@@ -131,7 +131,7 @@ const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 const COLLECTION = 'auction_rooms';
 const LIVE_COLLECTION = 'auction_live';
 const ANALYTICS_COLLECTION = 'auction_analytics';
-const ANALYTICS_DOC_ID = 'unsold_players';
+const ANALYTICS_DOC_ID = 'unsold_players_r2';
 
 const PLAYER_MAP = new Map(ALL_KNOWN_PLAYERS.map((p) => [p.id, p]));
 const memoryUnsoldAnalytics = { games: 0, counts: {} };
@@ -331,7 +331,12 @@ function resolveCurrentLot(room, reason = 'Timer expired') {
       };
     }
   } else {
-    if (room.round === 1) room.unsoldIds.push(player.id);
+    if (room.round === 1) {
+      room.unsoldIds.push(player.id);
+    } else if (room.round >= 2) {
+      if (!Array.isArray(room.round2UnsoldIds)) room.round2UnsoldIds = [];
+      if (!room.round2UnsoldIds.includes(player.id)) room.round2UnsoldIds.push(player.id);
+    }
     room.lastLotOutcome = {
       status: 'UNSOLD',
       playerId: player.id,
@@ -824,7 +829,8 @@ export function buildPlayerScoutingProfile(player) {
 
   const st = player.stats || {};
   const bsr = getBowlingStrikeRate(player);
-  let careerLine = `${st.matches || 0} IPL Matches`;
+  const srcLabel = player.statSource === 'T20I' ? 'T20I' : 'IPL';
+  let careerLine = `${st.matches || 0} ${srcLabel} Matches`;
   if (countsAsBowler && isPartTimeBatter) {
     careerLine += ` • ${st.wickets || 0} Wkts • ${Number(st.economy || 0).toFixed(2)} Econ • ${Number(st.runs || 0).toLocaleString('en-IN')} Runs (PT)`;
   } else if (countsAsBowler && !countsAsBatter) {
@@ -1813,7 +1819,7 @@ function serializePlayerPublic(player, includeRatings = false, includeSpotlight 
   const scouting = getCachedScouting(player);
   const base = {
     id: player.id, name: player.name, country: player.country, isOverseas: player.isOverseas,
-    era: player.era, role: player.role, displayRole: scouting.displayRole,
+    era: player.era, statSource: player.statSource || 'IPL', role: player.role, displayRole: scouting.displayRole,
     battingStyle: player.battingStyle, bowlingStyle: player.bowlingStyle,
     battingPosition: player.battingPosition, bowlingType: player.bowlingType,
     roleTag: scouting.roleTag, specialtyTag: scouting.specialtyTag, partTimerTag: scouting.partTimerTag,
@@ -2059,6 +2065,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       poolIds: toArr(raw.poolIds),
       unsoldIds: toArr(raw.unsoldIds),
       presentedIds: toArr(raw.presentedIds),
+      round2UnsoldIds: toArr(raw.round2UnsoldIds),
       readyTeamIds: toArr(raw.readyTeamIds),
       skippedTeamIds: toArr(raw.skippedTeamIds),
       bidHistory: toArr(raw.bidHistory),
@@ -2282,16 +2289,11 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           boughtSet.add(entry.id || entry);
         }
       }
-      const presented = Array.from(
-        new Set(
-          Array.isArray(room.presentedIds) && room.presentedIds.length > 0
-            ? room.presentedIds
-            : (room.poolIds || []).slice(0, Math.max(0, (room.lotIndex ?? -1) + 1))
-        )
-      ).filter(Boolean);
+      // Strictly track ONLY players who appeared in Round 2 AND still went completely unsold
+      const round2Unsold = Array.from(new Set(Array.isArray(room.round2UnsoldIds) ? room.round2UnsoldIds : [])).filter(Boolean);
 
       const unpickedNames = [];
-      for (const pid of presented) {
+      for (const pid of round2Unsold) {
         if (!boughtSet.has(pid)) {
           const pl = PLAYER_MAP.get(pid);
           if (pl?.name) unpickedNames.push(pl.name);
@@ -2526,6 +2528,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       poolIds: [],
       unsoldIds: [],
       presentedIds: [],
+      round2UnsoldIds: [],
       unsoldRecorded: false,
       statsRecorded: false,
       kickedTeamIds: [],
@@ -2827,6 +2830,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       room.poolIds = sampled.map((p) => p.id);
       room.unsoldIds = [];
       room.presentedIds = room.poolIds[0] ? [room.poolIds[0]] : [];
+      room.round2UnsoldIds = [];
       room.unsoldRecorded = false;
       room.paused = false;
       room.pauseInfo = null;
