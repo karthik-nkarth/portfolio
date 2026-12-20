@@ -843,6 +843,7 @@ function computeSeasonPlayerAwards(allMatches, qualified, squadLookup, championI
       ? {
           playerId: topMvp.playerId,
           name: topMvp.name,
+          teamId: topMvp.teamId,
           teamName: topMvp.teamName,
           teamColor: teamMeta.get(topMvp.teamId)?.color || '#fbbf24',
           matches: topMvp.matches,

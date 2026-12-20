@@ -8,6 +8,7 @@ export const MIN_GAMES_FOR_BADGE = 10;
 export const TOURNAMENT_CHAMPION_COINS = 10;
 export const ORANGE_CAP_COINS = 5;
 export const PURPLE_CAP_COINS = 5;
+export const POTT_COINS = 5;
 
 const USERS_NODE = 'auction_users';
 const AVATARS_NODE = 'auction_avatars';
@@ -83,20 +84,23 @@ export function computeCoinsForRank({ rank, totalScore, teamCount, disqualified 
 
 export function computeTournamentCoinBonuses({ teamId, teamCount, disqualified, season }) {
   if (disqualified || !teamId || !season || Number(teamCount || 0) <= 2) {
-    return { total: 0, champion: 0, orangeCap: 0, purpleCap: 0, reasons: [] };
+    return { total: 0, champion: 0, orangeCap: 0, purpleCap: 0, pott: 0, reasons: [] };
   }
   const champion = season?.champion?.teamId === teamId ? TOURNAMENT_CHAMPION_COINS : 0;
   const orangeCap = season?.awards?.orangeCap?.teamId === teamId ? ORANGE_CAP_COINS : 0;
   const purpleCap = season?.awards?.purpleCap?.teamId === teamId ? PURPLE_CAP_COINS : 0;
+  const pott = season?.awards?.playerOfTournament?.teamId === teamId ? POTT_COINS : 0;
   const reasons = [];
   if (champion > 0) reasons.push(`🏆 Champion (+${champion})`);
   if (orangeCap > 0) reasons.push(`🧡 Orange Cap (+${orangeCap})`);
   if (purpleCap > 0) reasons.push(`💜 Purple Cap (+${purpleCap})`);
+  if (pott > 0) reasons.push(`🌟 POTT (+${pott})`);
   return {
-    total: champion + orangeCap + purpleCap,
+    total: champion + orangeCap + purpleCap + pott,
     champion,
     orangeCap,
     purpleCap,
+    pott,
     reasons
   };
 }

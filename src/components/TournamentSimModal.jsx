@@ -164,7 +164,9 @@ export default function TournamentSimModal({
                       className="ag-season-award-img"
                     />
                     <div className="ag-season-award-info">
-                      <span className="ag-season-award-tag">🌟 PLAYER OF TOURNAMENT</span>
+                      <span className="ag-season-award-tag">
+                        🌟 PLAYER OF TOURNAMENT{isOfficialSeason ? ' • +5 🪙' : ''}
+                      </span>
                       <strong>{season.awards.playerOfTournament.name}</strong>
                       <div className="ag-muted-xs">
                         {season.awards.playerOfTournament.teamName} • {season.awards.playerOfTournament.summary}

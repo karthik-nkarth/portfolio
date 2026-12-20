@@ -3604,7 +3604,10 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                             </span>
                           )}
                           {state.analysis.season.awards.playerOfTournament && (
-                            <span>🌟 POTT: <strong>{state.analysis.season.awards.playerOfTournament.name}</strong> ({state.analysis.season.awards.playerOfTournament.summary})</span>
+                            <span>
+                              🌟 POTT: <strong>{state.analysis.season.awards.playerOfTournament.name}</strong> ({state.analysis.season.awards.playerOfTournament.summary} • {state.analysis.season.awards.playerOfTournament.teamName})
+                              {state.teams.length >= 3 && <strong> +5 🪙</strong>}
+                            </span>
                           )}
                         </div>
                       )}
