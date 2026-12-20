@@ -2826,7 +2826,11 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       if (room.phase !== 'LOBBY') return { error: 'Game has already started.' };
       if (room.teams.length < MIN_PLAYERS) return { error: `At least ${MIN_PLAYERS} teams are required to start.` };
 
-      const sampled = buildGameAuctionPool(getLotSizeForTeamCount(room.teams.length));
+      const sampled = buildGameAuctionPool(getLotSizeForTeamCount(room.teams.length), {
+        teamCount: room.teams.length,
+        maxSquadSize: MAX_SQUAD_SIZE,
+        maxOverseas: MAX_OVERSEAS
+      });
       room.poolIds = sampled.map((p) => p.id);
       room.unsoldIds = [];
       room.presentedIds = room.poolIds[0] ? [room.poolIds[0]] : [];

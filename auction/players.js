@@ -701,12 +701,31 @@ function getLotSizeForTeamCount(teamCount) {
   return table[Math.min(10, Math.max(2, Number(teamCount) || 2))] || 40;
 }
 
-function buildGameAuctionPool(sampleSize = 100) {
+function buildGameAuctionPool(sampleSize = 100, options = {}) {
   const indianPlayers = shuffle(ALL_PLAYERS.filter((p) => !p.isOverseas));
   const overseasPlayers = shuffle(ALL_PLAYERS.filter((p) => p.isOverseas));
 
-  const targetIndian = Math.min(indianPlayers.length, Math.round(sampleSize * 0.65));
-  const targetOverseas = Math.min(overseasPlayers.length, sampleSize - targetIndian);
+  const teamCount = Math.max(0, Number(options.teamCount) || 0);
+  const maxSquadSize = Math.max(1, Number(options.maxSquadSize) || 12);
+  const maxOverseas = Math.max(0, Number(options.maxOverseas) ?? 4);
+  const minIndianPerTeam = Math.max(1, maxSquadSize - maxOverseas);
+  const minIndianRequired = teamCount > 0 ? teamCount * minIndianPerTeam : 0;
+  const safeIndianFloor = teamCount > 0 ? minIndianRequired + Math.max(4, teamCount) : 0;
+  const minOverseasChoices = teamCount > 0 ? teamCount * maxOverseas : 0;
+
+  let targetIndian = Math.max(Math.round(sampleSize * 0.65), safeIndianFloor);
+  targetIndian = Math.min(indianPlayers.length, targetIndian);
+
+  let targetOverseas = Math.max(0, sampleSize - targetIndian);
+  if (teamCount > 0 && targetOverseas < minOverseasChoices) {
+    targetOverseas = minOverseasChoices;
+  }
+  targetOverseas = Math.min(overseasPlayers.length, targetOverseas);
+
+  // Hard invariant: never let overseas count crowd out the minimum Indian slots required to finish.
+  if (teamCount > 0 && targetIndian < minIndianRequired) {
+    targetIndian = Math.min(indianPlayers.length, minIndianRequired);
+  }
 
   const selected = [
     ...indianPlayers.slice(0, targetIndian),

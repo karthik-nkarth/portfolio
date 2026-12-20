@@ -14,6 +14,9 @@ const USERS_NODE = 'auction_users';
 const AVATARS_NODE = 'auction_avatars';
 const PENDING_OTP_NODE = 'auction_pending_otp';
 const RESET_TOKENS_NODE = 'auction_reset_tokens';
+const EMAIL_FAILURES_NODE = 'auction_email_failures';
+const MAX_EMAIL_FAILURES = 2;
+const MAX_OTP_SENDS_PER_WINDOW = 2;
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const RESET_TTL_MS = 30 * 60 * 1000;
@@ -23,6 +26,7 @@ const memoryUsers = new Map();
 const memoryAvatars = new Map();
 const memoryPendingOtp = new Map();
 const memoryResetTokens = new Map();
+const memoryEmailFailures = new Map();
 
 function getJwtSecret() {
   return process.env.AUCTION_JWT_SECRET || process.env.JWT_SECRET || 'knaray_auction_fallback_secret_v3';
@@ -293,19 +297,87 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     };
   }
 
-  async function sendMailSafe({ to, subject, html }) {
+  async function isEmailSuppressed(email) {
+    const clean = normalizeEmail(email);
+    if (!clean || clean === normalizeEmail(ADMIN_APPROVAL_EMAIL)) return null;
+    const key = makeEmailKey(clean);
+    const rec = await readNode(EMAIL_FAILURES_NODE, memoryEmailFailures, key);
+    if (rec && (rec.blocked || Number(rec.count || 0) >= MAX_EMAIL_FAILURES)) {
+      return rec;
+    }
+    return null;
+  }
+
+  async function recordEmailFailure(email, err) {
+    const clean = normalizeEmail(email);
+    if (!clean || clean === normalizeEmail(ADMIN_APPROVAL_EMAIL)) return null;
+    const key = makeEmailKey(clean);
+    const existing = await readNode(EMAIL_FAILURES_NODE, memoryEmailFailures, key);
+    const nextCount = Number(existing?.count || 0) + 1;
+    const rec = {
+      emailKey: key,
+      count: nextCount,
+      blocked: nextCount >= MAX_EMAIL_FAILURES,
+      lastCode: String(err?.responseCode || err?.code || '').slice(0, 24),
+      lastError: String(err?.response || err?.message || 'SMTP delivery failed').slice(0, 180),
+      lastFailedAt: Date.now()
+    };
+    await writeNode(EMAIL_FAILURES_NODE, memoryEmailFailures, key, rec);
+    return rec;
+  }
+
+  async function clearEmailFailure(email) {
+    const clean = normalizeEmail(email);
+    if (!clean || clean === normalizeEmail(ADMIN_APPROVAL_EMAIL)) return;
+    const key = makeEmailKey(clean);
+    const existing = await readNode(EMAIL_FAILURES_NODE, memoryEmailFailures, key);
+    if (existing) {
+      await writeNode(EMAIL_FAILURES_NODE, memoryEmailFailures, key, null);
+    }
+  }
+
+  async function sendMailSafe({ to, subject, html, trackFailure = true }) {
+    const cleanTo = normalizeEmail(to);
+    if (trackFailure) {
+      const suppressed = await isEmailSuppressed(cleanTo);
+      if (suppressed) {
+        return {
+          sent: false,
+          blocked: true,
+          error: 'Email delivery to this address is paused after repeated failures (inbox may be full or unreachable). Please use a different email address.'
+        };
+      }
+    }
+
     const transporter = typeof getTransporter === 'function' ? getTransporter() : getTransporter;
     if (!transporter) {
       console.log(`[AUCTION EMAIL DEV PREVIEW] to=${to} | subject=${subject}`);
       return { sent: false, devPreview: true };
     }
-    await transporter.sendMail({
-      from: `"IPL Prime Auction" <${ADMIN_APPROVAL_EMAIL}>`,
-      to,
-      subject,
-      html
-    });
-    return { sent: true };
+
+    try {
+      await transporter.sendMail({
+        from: `"IPL Prime Auction" <${ADMIN_APPROVAL_EMAIL}>`,
+        to,
+        subject,
+        html
+      });
+      if (trackFailure) await clearEmailFailure(cleanTo);
+      return { sent: true };
+    } catch (err) {
+      if (trackFailure) {
+        const rec = await recordEmailFailure(cleanTo, err);
+        if (rec?.blocked) {
+          console.warn(`[AUCTION EMAIL SUPPRESSED] key=${rec.emailKey} after ${rec.count} failures (${rec.lastCode || 'ERR'})`);
+          return {
+            sent: false,
+            blocked: true,
+            error: 'Could not deliver email to this address after 2 attempts. No more emails will be sent to it - please check inbox storage or use a different email.'
+          };
+        }
+      }
+      throw err;
+    }
   }
 
   async function registerStart({ firstName, lastName, teamName, email, password }) {
@@ -339,6 +411,18 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
       return { error: `Team Name "${cleanTeam}" is already taken by another player.` };
     }
 
+    const existingPending = await readNode(PENDING_OTP_NODE, memoryPendingOtp, emailKey);
+    const activePending = existingPending && existingPending.expiresAt > Date.now() ? existingPending : null;
+    const prevSendCount = Number(activePending?.sendCount || 0);
+    if (activePending && prevSendCount >= MAX_OTP_SENDS_PER_WINDOW) {
+      return { error: 'OTP was already sent twice recently. Check your inbox/spam (or storage space) and wait 10 minutes before trying again.' };
+    }
+
+    const suppressed = await isEmailSuppressed(cleanEmail);
+    if (suppressed) {
+      return { error: 'Email delivery to this address is paused after repeated failures (inbox may be full or unreachable). Please use a different email address.' };
+    }
+
     const otp = String(crypto.randomInt(1000, 10000));
     const passwordHash = await bcrypt.hash(rawPass, 10);
     const otpHash = await bcrypt.hash(otp, 6);
@@ -352,6 +436,7 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
       passwordHash,
       otpHash,
       attempts: 0,
+      sendCount: prevSendCount + 1,
       expiresAt: Date.now() + OTP_TTL_MS,
       createdAt: Date.now()
     });
@@ -375,6 +460,7 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
       return { error: 'Failed to send OTP email. Check server mail setup.' };
     });
 
+    if (mailRes?.blocked) return { error: mailRes.error, status: 400 };
     if (mailRes?.error) return { error: mailRes.error, status: 500 };
 
     return {
@@ -672,6 +758,7 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
       return { error: 'Failed to send reset email.' };
     });
 
+    if (mailRes?.blocked) return { error: mailRes.error, status: 400 };
     if (mailRes?.error) return { error: mailRes.error, status: 500 };
 
     return {
