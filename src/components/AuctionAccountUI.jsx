@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ThorMalletIcon } from './ThorMallet.jsx';
+import { ThorMalletIcon, ThorMalletSold } from './ThorMallet.jsx';
 
 function getOrCreateDeviceId() {
   try {
@@ -1025,6 +1025,10 @@ export function AuctionStoreModal({
   onUserUpdated,
   onOpenItems
 }) {
+  const [storeTab, setStoreTab] = useState('mallets');
+  const [selectedItemId, setSelectedItemId] = useState(null);
+  const [previewMode, setPreviewMode] = useState(null); // null | 'normal' | 'super'
+  const [previewRunKey, setPreviewRunKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
@@ -1049,7 +1053,7 @@ export function AuctionStoreModal({
           ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
         },
         credentials: 'include',
-        body: JSON.stringify({ itemId, roomId: activeRoomId || undefined })
+        body: JSON.stringify({ itemId })
       });
       const data = await res.json().catch(() => ({ ok: false, error: 'Purchase failed.' }));
       if (!data.ok) {
@@ -1063,71 +1067,320 @@ export function AuctionStoreModal({
     }
   }
 
+  function triggerPreview(mode) {
+    setPreviewMode(mode);
+    setPreviewRunKey((k) => k + 1);
+  }
+
+  const STORE_TABS = [
+    { id: 'mallets', label: '🔨 Mallets' },
+    { id: 'themes', label: '🎨 Themes' },
+    { id: 'celebrations', label: '🎉 Effects' },
+    { id: 'badges', label: '🏅 Badges' }
+  ];
+
+  const COMING_SOON_BY_TAB = {
+    themes: [
+      { icon: '🏟️', title: 'Wankhede Floodlight Arena', desc: 'Golden stadium floodlight table skin & emerald pitch felt.' },
+      { icon: '🌌', title: 'Asgardian Bifrost Table', desc: 'Deep cosmic indigo table with glowing rune rim.' }
+    ],
+    celebrations: [
+      { icon: '🎆', title: 'IPL Trophy Fireworks', desc: 'Full-screen golden pyrotechnics on blockbuster wins.' },
+      { icon: '🔥', title: 'Blazing Sixer Trail', desc: 'Flaming ember burst when you outbid a rival.' }
+    ],
+    badges: [
+      { icon: '👑', title: 'Auction Mogul Flair', desc: 'Animated gold crown emblem beside your team name.' },
+      { icon: '⚡', title: 'Thunderbolt Crest', desc: 'Electric blue animated crest in live rooms & standings.' }
+    ]
+  };
+
   return (
     <div className="ag-modal-bg" style={{ zIndex: 112 }} onClick={onClose}>
-      <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="ag-tag ag-tag-cyan">AUCTION STORE</div>
+      <div
+        className="ag-card ag-profile-modal"
+        style={{ maxWidth: 620, width: '94vw' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="ag-tag ag-tag-cyan">🛒 AUCTION STORE</div>
             <span className="ag-coin-pill">🪙 {coins} Coins</span>
           </div>
           <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close store">✕</button>
         </div>
 
-        <div className="ag-stack">
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 14,
-              background: 'linear-gradient(135deg, rgba(15,23,42,0.9), rgba(29,78,216,0.28))',
-              border: '1px solid rgba(56,189,248,0.4)'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <ThorMalletIcon size={58} />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#7dd3fc' }}>
-                    ⚡ Thor&apos;s Thunder Mallet
-                  </div>
-                  <div className="ag-muted-xs" style={{ marginTop: 3, maxWidth: 320 }}>
-                    Replaces the gavel with Mjolnir! Sparks on 1-2-3 strikes, plus helicopter spin &amp; 1s full-screen dark-blue thunder on big buys (visible to everyone in the room).
-                  </div>
-                </div>
-              </div>
-              {ownsThor ? (
-                <button type="button" className="ag-btn ag-btn-cyan" onClick={() => onOpenItems?.()}>
-                  Owned · Equip in Items
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="ag-btn ag-btn-gold"
-                  disabled={busy || !canAfford}
-                  onClick={() => handleBuy('thor_mallet')}
+        <div
+          role="tablist"
+          aria-label="Store categories"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, 1fr)',
+            gap: 4,
+            padding: 4,
+            borderRadius: 12,
+            background: 'rgba(15, 23, 42, 0.85)',
+            border: '1px solid rgba(148, 163, 184, 0.18)',
+            marginBottom: 14
+          }}
+        >
+          {STORE_TABS.map((t) => {
+            const active = storeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setStoreTab(t.id);
+                  setSelectedItemId(null);
+                  setPreviewMode(null);
+                }}
+                style={{
+                  padding: '8px 6px',
+                  borderRadius: 9,
+                  border: active ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid transparent',
+                  background: active
+                    ? 'linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(37, 99, 235, 0.22))'
+                    : 'transparent',
+                  color: active ? '#e0f2fe' : '#94a3b8',
+                  fontWeight: 700,
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  transition: 'all 150ms ease'
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {storeTab === 'mallets' && selectedItemId !== 'thor_mallet' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+            <button
+              type="button"
+              onClick={() => { setSelectedItemId('thor_mallet'); setPreviewMode(null); }}
+              style={{
+                textAlign: 'left',
+                padding: 16,
+                borderRadius: 16,
+                background: 'linear-gradient(145deg, rgba(15, 23, 42, 0.95), rgba(30, 58, 138, 0.35))',
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 10,
+                boxShadow: '0 8px 24px rgba(29, 78, 216, 0.18)',
+                transition: 'transform 140ms ease, border-color 140ms ease'
+              }}
+            >
+              <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.68rem', fontWeight: 800, letterSpacing: '0.06em', color: '#7dd3fc' }}>MYTHIC SKIN</span>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    padding: '3px 8px',
+                    borderRadius: 999,
+                    background: ownsThor ? 'rgba(34, 197, 94, 0.18)' : 'rgba(251, 191, 36, 0.18)',
+                    color: ownsThor ? '#86efac' : '#fde68a',
+                    border: ownsThor ? '1px solid rgba(34, 197, 94, 0.4)' : '1px solid rgba(251, 191, 36, 0.4)'
+                  }}
                 >
-                  {busy ? 'Buying...' : canAfford ? `Buy · ${price} Coins` : `Need ${price} Coins`}
-                </button>
-              )}
+                  {ownsThor ? '✓ Owned' : `🪙 ${price}`}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  width: 96,
+                  height: 76,
+                  borderRadius: 14,
+                  background: 'radial-gradient(circle, rgba(56,189,248,0.22), rgba(15,23,42,0.5))',
+                  border: '1px solid rgba(56,189,248,0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                <ThorMalletIcon size={76} />
+              </div>
+
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontWeight: 800, fontSize: '0.98rem', color: '#e0f2fe' }}>⚡ Thor&apos;s Thunder Mallet</div>
+                <div className="ag-muted-xs" style={{ marginTop: 3 }}>Tap to view details &amp; live preview</div>
+              </div>
+            </button>
+
+            <div
+              style={{
+                padding: 16,
+                borderRadius: 16,
+                background: 'rgba(15, 23, 42, 0.55)',
+                border: '1px dashed rgba(148, 163, 184, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                textAlign: 'center',
+                minHeight: 190
+              }}
+            >
+              <div style={{ fontSize: '2rem', opacity: 0.75 }}>🏆</div>
+              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: '#cbd5e1' }}>Golden Trophy Gavel</div>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: 'rgba(148,163,184,0.12)', color: '#94a3b8' }}>
+                COMING SOON
+              </span>
+              <div className="ag-muted-xs">More custom auction mallets dropping soon!</div>
             </div>
           </div>
+        )}
 
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 12,
-              background: 'rgba(15,23,42,0.5)',
-              border: '1px dashed rgba(148,163,184,0.28)',
-              color: '#94a3b8',
-              fontSize: '0.82rem'
-            }}
-          >
-            More Store items (table themes, celebration effects &amp; badges) coming soon!
+        {storeTab === 'mallets' && selectedItemId === 'thor_mallet' && (
+          <div className="ag-stack">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="ag-btn"
+                style={{ padding: '5px 12px', fontSize: '0.78rem', background: 'rgba(15,23,42,0.8)', border: '1px solid rgba(148,163,184,0.28)', color: '#cbd5e1' }}
+                onClick={() => { setSelectedItemId(null); setPreviewMode(null); }}
+              >
+                ← Back to Mallets
+              </button>
+              <span style={{ fontSize: '0.74rem', color: '#7dd3fc', fontWeight: 700 }}>VISIBLE TO ALL ROOM PLAYERS</span>
+            </div>
+
+            <div
+              style={{
+                padding: 16,
+                borderRadius: 14,
+                background: 'linear-gradient(135deg, rgba(15,23,42,0.92), rgba(29,78,216,0.28))',
+                border: '1px solid rgba(56,189,248,0.42)'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    width: 82,
+                    height: 68,
+                    borderRadius: 12,
+                    background: 'radial-gradient(circle, rgba(56,189,248,0.24), rgba(15,23,42,0.65))',
+                    border: '1px solid rgba(56,189,248,0.35)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  <ThorMalletIcon size={66} />
+                </div>
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <div style={{ fontWeight: 800, fontSize: '1.08rem', color: '#e0f2fe' }}>⚡ Thor&apos;s Thunder Mallet</div>
+                  <p className="ag-muted-xs" style={{ marginTop: 4, lineHeight: 1.45 }}>
+                    Replaces the classic wooden gavel with forged Uru Mjolnir! Sparks on 1-2-3 normal buys, and unleashes a 9-spin sky-lightning charge + 1s full-screen dark-blue thunder explosion on Super Buys.
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14, alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="ag-btn ag-btn-cyan"
+                    style={{ padding: '8px 12px', fontSize: '0.8rem' }}
+                    onClick={() => triggerPreview('normal')}
+                  >
+                    ▶ Preview Normal
+                  </button>
+                  <button
+                    type="button"
+                    className="ag-btn"
+                    style={{
+                      padding: '8px 12px',
+                      fontSize: '0.8rem',
+                      background: 'linear-gradient(135deg, rgba(37,99,235,0.45), rgba(29,78,216,0.55))',
+                      border: '1px solid rgba(96,165,250,0.6)',
+                      color: '#eff6ff'
+                    }}
+                    onClick={() => triggerPreview('super')}
+                  >
+                    ⚡ Preview Super Buy
+                  </button>
+                </div>
+
+                {ownsThor ? (
+                  <button type="button" className="ag-btn ag-btn-gold" onClick={() => onOpenItems?.()}>
+                    Equip in Profile → Items
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ag-btn ag-btn-gold"
+                    disabled={busy || !canAfford}
+                    onClick={() => handleBuy('thor_mallet')}
+                  >
+                    {busy ? 'Buying...' : canAfford ? `Buy · ${price} 🪙` : `Need ${price} 🪙`}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {previewMode && (
+              <div
+                style={{
+                  borderRadius: 14,
+                  padding: '16px 12px',
+                  background: 'radial-gradient(circle at 50% 35%, #172554 0%, #0b1120 70%, #050814 100%)',
+                  border: '1px solid rgba(56,189,248,0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 195
+                }}
+              >
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', color: '#93c5fd', textTransform: 'uppercase' }}>
+                  {previewMode === 'super' ? '⚡ Live Super Buy Preview (9-Spin Charge + Thunder)' : '🔨 Live Normal Buy Preview (1-2-3 Sparks)'}
+                </div>
+                <ThorMalletSold key={`${previewMode}-${previewRunKey}`} isSuper={previewMode === 'super'} />
+              </div>
+            )}
           </div>
+        )}
 
-          {err && <div className="ag-error">{err}</div>}
-          {notice && <div className="ag-notice-ok">{notice}</div>}
-        </div>
+        {storeTab !== 'mallets' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+            {(COMING_SOON_BY_TAB[storeTab] || []).map((card) => (
+              <div
+                key={card.title}
+                style={{
+                  padding: 16,
+                  borderRadius: 14,
+                  background: 'rgba(15, 23, 42, 0.6)',
+                  border: '1px dashed rgba(148, 163, 184, 0.25)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '1.5rem' }}>{card.icon}</span>
+                  <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(148,163,184,0.14)', color: '#94a3b8' }}>
+                    COMING SOON
+                  </span>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.94rem', color: '#e2e8f0', marginTop: 2 }}>{card.title}</div>
+                <div className="ag-muted-xs">{card.desc}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {err && <div className="ag-error" style={{ marginTop: 10 }}>{err}</div>}
+        {notice && <div className="ag-notice-ok" style={{ marginTop: 10 }}>{notice}</div>}
       </div>
     </div>
   );
