@@ -1506,7 +1506,9 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       if (next.lastLotOutcome) {
         const lockKey = `${next.round}-${next.lotNumber}-${next.lastLotOutcome.status}`;
         if (malletLockRef.current.key !== lockKey) {
-          const isThorBig = next.lastLotOutcome.status === 'SOLD' && next.lastLotOutcome.winnerMallet === 'thor_mallet';
+          const winnerIsMe = Boolean(next.myTeamId && next.lastLotOutcome.winnerTeamId === next.myTeamId);
+          const isThorWinner = next.lastLotOutcome.winnerMallet === 'thor_mallet' || (winnerIsMe && authUser?.equippedMallet === 'thor_mallet');
+          const isThorBig = next.lastLotOutcome.status === 'SOLD' && isThorWinner;
           const animMs = next.lastLotOutcome.status === 'SOLD' ? (isThorBig ? 2850 : 2100) : 950;
           malletLockRef.current = { key: lockKey, minUntil: recvNow + animMs };
         }
@@ -2264,7 +2266,9 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
         const out = state.lastLotOutcome;
         if (out.status === 'SOLD') {
           const isBigSale = out.player?.era === 'Legend' || (out.player?.basePrice || 0) >= 2000 || (out.price || 0) >= 3500;
-          if (out.winnerMallet !== 'thor_mallet') {
+          const winnerIsMe = Boolean(state.myTeamId && out.winnerTeamId === state.myTeamId);
+          const useThor = out.winnerMallet === 'thor_mallet' || (winnerIsMe && authUser?.equippedMallet === 'thor_mallet');
+          if (!useThor) {
             playSoldSequence(isBigSale);
           }
           if (isBigSale) {
@@ -3106,7 +3110,8 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                 {!isPaused && lotOutcome && (
                   <div key={`outcome-${state.round}-${state.lotNumber}-${lotOutcome.status}`} className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
                     {lotOutcome.status === 'SOLD' && (
-                      lotOutcome.winnerMallet === 'thor_mallet'
+                      (lotOutcome.winnerMallet === 'thor_mallet' ||
+                        (state.myTeamId && lotOutcome.winnerTeamId === state.myTeamId && authUser?.equippedMallet === 'thor_mallet'))
                         ? <ThorMalletSold isSuper={isBigLotSale} />
                         : <WoodMalletSvg />
                     )}
@@ -4097,6 +4102,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
           user={authUser}
           authToken={authToken}
           inActiveRoom={Boolean(state && state.phase !== 'LOBBY' && state.phase !== 'ANALYZED')}
+          activeRoomId={state?.roomId || null}
           onClose={() => setShowProfileModal(false)}
           onUserUpdated={handleAuthSuccess}
           onLogout={handleLogout}

@@ -602,6 +602,7 @@ export function AuctionProfileModal({
   user,
   authToken,
   inActiveRoom = false,
+  activeRoomId = null,
   onClose,
   onUserUpdated,
   onLogout,
@@ -645,7 +646,7 @@ export function AuctionProfileModal({
           ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
         },
         credentials: 'include',
-        body: JSON.stringify({ itemId })
+        body: JSON.stringify({ itemId, roomId: activeRoomId || undefined })
       });
       const data = await res.json().catch(() => ({ ok: false, error: 'Failed to equip item.' }));
       if (!data.ok) {
@@ -1048,7 +1049,7 @@ export function AuctionStoreModal({
           ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
         },
         credentials: 'include',
-        body: JSON.stringify({ itemId })
+        body: JSON.stringify({ itemId, roomId: activeRoomId || undefined })
       });
       const data = await res.json().catch(() => ({ ok: false, error: 'Purchase failed.' }));
       if (!data.ok) {

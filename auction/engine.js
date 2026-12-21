@@ -3490,5 +3490,17 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
     });
   }
 
-  return { createRoom, joinRoom, leaveRoom, kickTeam, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, syncTeamVersion, subscribeRoom, getUnsoldAnalytics, findActiveSeatForAccount, takeoverSeatForAccount };
+  async function syncTeamMallet({ roomId, emailKey, equippedMallet }) {
+    if (!roomId || !emailKey) return { ok: false };
+    return runRoomTx(roomId, (room) => {
+      const target = room.teams.find((t) => t.accountEmailKey === emailKey);
+      if (!target) return { noBump: true };
+      const cleanMallet = equippedMallet === 'thor_mallet' ? 'thor_mallet' : 'default';
+      if (target.equippedMallet === cleanMallet) return { noBump: true };
+      target.equippedMallet = cleanMallet;
+      return { checkpoint: false };
+    }).catch(() => ({ ok: false }));
+  }
+
+  return { createRoom, joinRoom, leaveRoom, kickTeam, rejoinRoom, startGame, markReady, placeBid, skipLot, togglePause, submitRoles, analyzeTeams, getState, syncTeamVersion, syncTeamMallet, subscribeRoom, getUnsoldAnalytics, findActiveSeatForAccount, takeoverSeatForAccount };
 }

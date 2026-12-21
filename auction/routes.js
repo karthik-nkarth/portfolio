@@ -268,6 +268,13 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
       if (!user) return res.status(401).json({ ok: false, authRequired: true, error: 'Session expired. Please log in again.' });
       const out = await accounts.equipItem({ emailKey: user.emailKey, itemId: req.body?.itemId });
       if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      if (req.body?.roomId) {
+        await service.syncTeamMallet({
+          roomId: String(req.body.roomId).trim(),
+          emailKey: user.emailKey,
+          equippedMallet: out.equippedMallet
+        });
+      }
       res.json(out);
     } catch {
       res.status(500).json({ ok: false, error: 'Failed to equip item.' });
