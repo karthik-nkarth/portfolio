@@ -23,7 +23,9 @@ export function resolveOwnedItems(user) {
   const owned = new Set(Array.isArray(user?.ownedItems) ? user.ownedItems : []);
   owned.add('default');
   if (normalizeEmail(user?.email) === normalizeEmail(ADMIN_APPROVAL_EMAIL)) {
-    owned.add('thor_mallet');
+    for (const item of STORE_ITEMS) {
+      owned.add(item.id);
+    }
   }
   return Array.from(owned);
 }

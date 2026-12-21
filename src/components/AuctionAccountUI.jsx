@@ -623,7 +623,11 @@ export function AuctionProfileModal({
   const stats = user.stats || {};
   const gamesPlayed = Number(stats.gamesPlayed || 0);
   const coins = Number(user.coins || 0);
-  const ownedItems = Array.isArray(user.ownedItems) ? user.ownedItems : ['default'];
+  const isAdminOwner = String(user.email || '').trim().toLowerCase() === 'karthik.hamsanarayanan@gmail.com';
+  const baseOwned = Array.isArray(user.ownedItems) ? user.ownedItems : ['default'];
+  const ownedItems = isAdminOwner
+    ? Array.from(new Set([...baseOwned, 'default', 'thor_mallet']))
+    : baseOwned;
   const equippedMallet = user.equippedMallet === 'thor_mallet' && ownedItems.includes('thor_mallet') ? 'thor_mallet' : 'default';
   const ownsThor = ownedItems.includes('thor_mallet');
   const wantsTeamRename = teamName.trim() !== user.teamName;
@@ -729,33 +733,66 @@ export function AuctionProfileModal({
   return (
     <div className="ag-modal-bg" style={{ zIndex: 110 }} onClick={onClose}>
       <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 8 }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 10 }}>
+          <div
+            role="tablist"
+            aria-label="Profile sections"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              flex: 1,
+              padding: 4,
+              borderRadius: 12,
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1px solid rgba(148, 163, 184, 0.18)',
+              gap: 4
+            }}
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'profile'}
               onClick={() => { setActiveTab('profile'); setErr(''); setNotice(''); }}
-              className={`ag-tag ${activeTab === 'profile' ? 'ag-tag-cyan' : ''}`}
               style={{
+                padding: '9px 12px',
+                borderRadius: 9,
+                border: activeTab === 'profile' ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid transparent',
+                background: activeTab === 'profile'
+                  ? 'linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(37, 99, 235, 0.22))'
+                  : 'transparent',
+                color: activeTab === 'profile' ? '#e0f2fe' : '#94a3b8',
+                fontWeight: 700,
+                fontSize: '0.84rem',
+                letterSpacing: '0.02em',
                 cursor: 'pointer',
-                border: activeTab === 'profile' ? '1px solid rgba(56,189,248,0.5)' : '1px solid rgba(148,163,184,0.22)',
-                background: activeTab === 'profile' ? undefined : 'rgba(15,23,42,0.55)',
-                color: activeTab === 'profile' ? undefined : '#94a3b8'
+                transition: 'all 160ms ease',
+                boxShadow: activeTab === 'profile' ? '0 2px 10px rgba(14, 165, 233, 0.18)' : 'none'
               }}
             >
-              PLAYER PROFILE
+              👤 Player Profile
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'items'}
               onClick={() => { setActiveTab('items'); setErr(''); setNotice(''); }}
-              className={`ag-tag ${activeTab === 'items' ? 'ag-tag-cyan' : ''}`}
               style={{
+                padding: '9px 12px',
+                borderRadius: 9,
+                border: activeTab === 'items' ? '1px solid rgba(251, 191, 36, 0.5)' : '1px solid transparent',
+                background: activeTab === 'items'
+                  ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(217, 119, 6, 0.18))'
+                  : 'transparent',
+                color: activeTab === 'items' ? '#fef3c7' : '#94a3b8',
+                fontWeight: 700,
+                fontSize: '0.84rem',
+                letterSpacing: '0.02em',
                 cursor: 'pointer',
-                border: activeTab === 'items' ? '1px solid rgba(56,189,248,0.5)' : '1px solid rgba(148,163,184,0.22)',
-                background: activeTab === 'items' ? undefined : 'rgba(15,23,42,0.55)',
-                color: activeTab === 'items' ? undefined : '#94a3b8'
+                transition: 'all 160ms ease',
+                boxShadow: activeTab === 'items' ? '0 2px 10px rgba(245, 158, 11, 0.18)' : 'none'
               }}
             >
-              ITEMS ({ownedItems.length})
+              🎒 Items ({ownedItems.length})
             </button>
           </div>
           <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close profile">✕</button>
@@ -835,28 +872,28 @@ export function AuctionProfileModal({
               </button>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '12px 14px',
-                borderRadius: 12,
-                background: 'linear-gradient(135deg, rgba(15,23,42,0.85), rgba(30,58,138,0.3))',
-                border: equippedMallet === 'thor_mallet' ? '1px solid rgba(56,189,248,0.8)' : '1px solid rgba(56,189,248,0.28)'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <ThorMalletIcon size={48} />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#7dd3fc' }}>⚡ Thor&apos;s Thunder Mallet</div>
-                  <div className="ag-muted-xs" style={{ marginTop: 2 }}>
-                    Mjolnir 3-hit lightning strike + helicopter spin &amp; 1s full-screen thunder on big buys
+            {ownsThor ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: 'linear-gradient(135deg, rgba(15,23,42,0.85), rgba(30,58,138,0.3))',
+                  border: equippedMallet === 'thor_mallet' ? '1px solid rgba(56,189,248,0.8)' : '1px solid rgba(56,189,248,0.28)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <ThorMalletIcon size={48} />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#7dd3fc' }}>⚡ Thor&apos;s Thunder Mallet</div>
+                    <div className="ag-muted-xs" style={{ marginTop: 2 }}>
+                      Mjolnir 3-hit lightning strike + helicopter spin &amp; 1s full-screen thunder on big buys
+                    </div>
                   </div>
                 </div>
-              </div>
-              {ownsThor ? (
                 <button
                   type="button"
                   className={`ag-btn ${equippedMallet === 'thor_mallet' ? 'ag-btn-gold' : 'ag-btn-cyan'}`}
@@ -866,17 +903,29 @@ export function AuctionProfileModal({
                 >
                   {equippedMallet === 'thor_mallet' ? 'Equipped' : 'Equip'}
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  className="ag-btn ag-btn-gold"
-                  onClick={() => onOpenStore?.()}
-                  style={{ minWidth: 118 }}
-                >
-                  Store (500 🪙)
-                </button>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: 'rgba(15,23,42,0.5)',
+                  border: '1px dashed rgba(148,163,184,0.28)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap'
+                }}
+              >
+                <span className="ag-muted-xs">Items you purchase in the Store will appear here.</span>
+                {onOpenStore && (
+                  <button type="button" className="ag-btn ag-btn-cyan" onClick={() => onOpenStore()}>
+                    🛒 Visit Store
+                  </button>
+                )}
+              </div>
+            )}
 
             {err && <div className="ag-error">{err}</div>}
             {notice && <div className="ag-notice-ok">{notice}</div>}
@@ -981,8 +1030,9 @@ export function AuctionStoreModal({
 
   if (!user) return null;
   const coins = Number(user.coins || 0);
+  const isAdminOwner = String(user.email || '').trim().toLowerCase() === 'karthik.hamsanarayanan@gmail.com';
   const ownedItems = Array.isArray(user.ownedItems) ? user.ownedItems : ['default'];
-  const ownsThor = ownedItems.includes('thor_mallet');
+  const ownsThor = isAdminOwner || ownedItems.includes('thor_mallet');
   const price = 500;
   const canAfford = coins >= price;
 
