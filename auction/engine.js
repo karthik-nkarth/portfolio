@@ -1897,6 +1897,7 @@ export function serializeRoom(room, viewerTeamId = null, options = {}) {
         accountEmailKey: t.accountEmailKey || null,
         badge: t.badge || null,
         avatarUrl: t.avatarUrl || null,
+        equippedMallet: t.equippedMallet || 'default',
         clientVersion: t.clientVersion || null,
         isOutdated: false,
         purse: t.purse, maxBidAllowed: getMaxBidAllowed(t),
@@ -3498,7 +3499,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
       const cleanMallet = equippedMallet === 'thor_mallet' ? 'thor_mallet' : 'default';
       if (target.equippedMallet === cleanMallet) return { noBump: true };
       target.equippedMallet = cleanMallet;
-      return { checkpoint: false };
+      return { checkpoint: true };
     }).catch(() => ({ ok: false }));
   }
 
