@@ -1509,7 +1509,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
           const winnerIsMe = Boolean(next.viewerTeamId && next.lastLotOutcome.winnerTeamId === next.viewerTeamId);
           const isThorWinner = next.lastLotOutcome.winnerMallet === 'thor_mallet' || (winnerIsMe && authUser?.equippedMallet === 'thor_mallet');
           const isThorBig = next.lastLotOutcome.status === 'SOLD' && isThorWinner;
-          const animMs = next.lastLotOutcome.status === 'SOLD' ? (isThorBig ? 2850 : 2100) : 950;
+          const animMs = next.lastLotOutcome.status === 'SOLD' ? (isThorBig ? 3900 : 2100) : 950;
           malletLockRef.current = { key: lockKey, minUntil: recvNow + animMs };
         }
       }

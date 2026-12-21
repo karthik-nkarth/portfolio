@@ -123,7 +123,7 @@ function getPausedErrorMessage(room) {
   return 'Auction is currently paused by the host.';
 }
 const PRE_START_COUNTDOWN_MS = 3000;
-const LOT_RESULT_PAUSE_MS = 3300;
+const LOT_RESULT_PAUSE_MS = 4300;
 const ROLE_SELECTION_TIMER_MS = 90000;
 const IDLE_EXPIRE_ACTIVE_MS = 4 * 60 * 60 * 1000;
 const IDLE_EXPIRE_FINISHED_MS = 15 * 60 * 1000;
@@ -707,7 +707,7 @@ export function classifyPlayerCapabilities(player) {
     (player.role === 'All-Rounder' && lowRating >= 65);
 
   const minBowlSkill = player.role === 'All-Rounder' ? 60 : 65;
-  const countsAsBowler = bestBowl >= minBowlSkill;
+  const countsAsBowler = player.role === 'Bowler' || bestBowl >= minBowlSkill;
 
   const isPartTimeBowler =
     !countsAsBowler &&
