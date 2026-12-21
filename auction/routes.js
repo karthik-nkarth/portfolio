@@ -250,6 +250,30 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
     }
   });
 
+  router.post('/store/buy', async (req, res) => {
+    try {
+      const user = await accounts.authenticateRequest(req);
+      if (!user) return res.status(401).json({ ok: false, authRequired: true, error: 'Session expired. Please log in again.' });
+      const out = await accounts.buyStoreItem({ emailKey: user.emailKey, itemId: req.body?.itemId });
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error, needsCoins: Boolean(out.needsCoins) });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to complete purchase.' });
+    }
+  });
+
+  router.post('/profile/equip-item', async (req, res) => {
+    try {
+      const user = await accounts.authenticateRequest(req);
+      if (!user) return res.status(401).json({ ok: false, authRequired: true, error: 'Session expired. Please log in again.' });
+      const out = await accounts.equipItem({ emailKey: user.emailKey, itemId: req.body?.itemId });
+      if (out.error) return res.status(out.status || 400).json({ ok: false, error: out.error });
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to equip item.' });
+    }
+  });
+
   router.get('/avatar/:emailKey', async (req, res) => {
     try {
       const dataUri = await accounts.getAvatar(req.params.emailKey);

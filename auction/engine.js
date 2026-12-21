@@ -327,6 +327,7 @@ function resolveCurrentLot(room, reason = 'Timer expired') {
         winnerTeamName: winner.name,
         winnerBadge: winner.theme.badge,
         winnerColor: winner.theme.color,
+        winnerMallet: winner.equippedMallet || 'default',
         reason
       };
     }
@@ -2559,6 +2560,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           : null,
         badge: account?.badge || null,
         avatarUrl: accountAvatarUrl,
+        equippedMallet: account?.equippedMallet === 'thor_mallet' ? 'thor_mallet' : 'default',
         clientVersion: cleanClientVer,
         theme: { color: TEAM_THEMES[0].color, label: TEAM_THEMES[0].label, badge: makeTeamBadge(cleanName) },
         purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,
@@ -2682,6 +2684,7 @@ export function createAuctionService(getRtdb = () => null, options = {}) {
           : null,
         badge: account?.badge || null,
         avatarUrl: accountAvatarUrl,
+        equippedMallet: account?.equippedMallet === 'thor_mallet' ? 'thor_mallet' : 'default',
         clientVersion: cleanClientVer,
         theme: { color: themeBase.color, label: themeBase.label, badge: makeTeamBadge(cleanName) },
         purse: STARTING_PURSE, squad: [], overseasCount: 0, currentLotBid: null, currentLotStep: null, currentLotBidSeq: 0, disqualified: false,

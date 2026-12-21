@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ThorMalletIcon } from './ThorMallet.jsx';
 
 function getOrCreateDeviceId() {
   try {
@@ -603,12 +604,15 @@ export function AuctionProfileModal({
   inActiveRoom = false,
   onClose,
   onUserUpdated,
-  onLogout
+  onLogout,
+  onOpenStore
 }) {
+  const [activeTab, setActiveTab] = useState('profile');
   const [firstName, setFirstName] = useState(user?.firstName || '');
   const [lastName, setLastName] = useState(user?.lastName || '');
   const [teamName, setTeamName] = useState(user?.teamName || '');
   const [busy, setBusy] = useState(false);
+  const [equipBusy, setEquipBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
@@ -619,8 +623,37 @@ export function AuctionProfileModal({
   const stats = user.stats || {};
   const gamesPlayed = Number(stats.gamesPlayed || 0);
   const coins = Number(user.coins || 0);
+  const ownedItems = Array.isArray(user.ownedItems) ? user.ownedItems : ['default'];
+  const equippedMallet = user.equippedMallet === 'thor_mallet' && ownedItems.includes('thor_mallet') ? 'thor_mallet' : 'default';
+  const ownsThor = ownedItems.includes('thor_mallet');
   const wantsTeamRename = teamName.trim() !== user.teamName;
   const lacksCoins = wantsTeamRename && coins < 100;
+
+  async function handleEquipMallet(itemId) {
+    setErr('');
+    setNotice('');
+    setEquipBusy(true);
+    try {
+      const res = await fetch('/api/auction/profile/equip-item', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        credentials: 'include',
+        body: JSON.stringify({ itemId })
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Failed to equip item.' }));
+      if (!data.ok) {
+        setErr(data.error || 'Could not equip item.');
+        return;
+      }
+      onUserUpdated?.(data.user, null);
+      setNotice(itemId === 'thor_mallet' ? "Thor's Thunder Mallet equipped!" : 'Default Wood Mallet equipped.');
+    } finally {
+      setEquipBusy(false);
+    }
+  }
 
   async function handleAvatarPick(e) {
     const file = e.target.files?.[0];
@@ -696,8 +729,35 @@ export function AuctionProfileModal({
   return (
     <div className="ag-modal-bg" style={{ zIndex: 110 }} onClick={onClose}>
       <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <div className="ag-tag ag-tag-cyan">PLAYER PROFILE</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 8 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('profile'); setErr(''); setNotice(''); }}
+              className={`ag-tag ${activeTab === 'profile' ? 'ag-tag-cyan' : ''}`}
+              style={{
+                cursor: 'pointer',
+                border: activeTab === 'profile' ? '1px solid rgba(56,189,248,0.5)' : '1px solid rgba(148,163,184,0.22)',
+                background: activeTab === 'profile' ? undefined : 'rgba(15,23,42,0.55)',
+                color: activeTab === 'profile' ? undefined : '#94a3b8'
+              }}
+            >
+              PLAYER PROFILE
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveTab('items'); setErr(''); setNotice(''); }}
+              className={`ag-tag ${activeTab === 'items' ? 'ag-tag-cyan' : ''}`}
+              style={{
+                cursor: 'pointer',
+                border: activeTab === 'items' ? '1px solid rgba(56,189,248,0.5)' : '1px solid rgba(148,163,184,0.22)',
+                background: activeTab === 'items' ? undefined : 'rgba(15,23,42,0.55)',
+                color: activeTab === 'items' ? undefined : '#94a3b8'
+              }}
+            >
+              ITEMS ({ownedItems.length})
+            </button>
+          </div>
           <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close profile">✕</button>
         </div>
 
@@ -742,7 +802,88 @@ export function AuctionProfileModal({
           </div>
         </div>
 
-        <form className="ag-stack" style={{ marginTop: 14 }} onSubmit={handleSaveProfile}>
+        {activeTab === 'items' ? (
+          <div style={{ marginTop: 14 }} className="ag-stack">
+            <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
+              Choose your auction mallet animation. Everyone in the room sees your equipped mallet when you win a player!
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: 'rgba(15,23,42,0.68)',
+                border: equippedMallet === 'default' ? '1px solid rgba(251,191,36,0.65)' : '1px solid rgba(148,163,184,0.2)'
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>🔨 Classic Wood Mallet</div>
+                <div className="ag-muted-xs" style={{ marginTop: 2 }}>Standard IPL Prime auction gavel animation</div>
+              </div>
+              <button
+                type="button"
+                className={`ag-btn ${equippedMallet === 'default' ? 'ag-btn-gold' : 'ag-btn-cyan'}`}
+                disabled={equipBusy || equippedMallet === 'default'}
+                onClick={() => handleEquipMallet('default')}
+                style={{ minWidth: 96 }}
+              >
+                {equippedMallet === 'default' ? 'Equipped' : 'Equip'}
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: 'linear-gradient(135deg, rgba(15,23,42,0.85), rgba(30,58,138,0.3))',
+                border: equippedMallet === 'thor_mallet' ? '1px solid rgba(56,189,248,0.8)' : '1px solid rgba(56,189,248,0.28)'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <ThorMalletIcon size={48} />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#7dd3fc' }}>⚡ Thor&apos;s Thunder Mallet</div>
+                  <div className="ag-muted-xs" style={{ marginTop: 2 }}>
+                    Mjolnir 3-hit lightning strike + helicopter spin &amp; 1s full-screen thunder on big buys
+                  </div>
+                </div>
+              </div>
+              {ownsThor ? (
+                <button
+                  type="button"
+                  className={`ag-btn ${equippedMallet === 'thor_mallet' ? 'ag-btn-gold' : 'ag-btn-cyan'}`}
+                  disabled={equipBusy || equippedMallet === 'thor_mallet'}
+                  onClick={() => handleEquipMallet('thor_mallet')}
+                  style={{ minWidth: 96 }}
+                >
+                  {equippedMallet === 'thor_mallet' ? 'Equipped' : 'Equip'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ag-btn ag-btn-gold"
+                  onClick={() => onOpenStore?.()}
+                  style={{ minWidth: 118 }}
+                >
+                  Store (500 🪙)
+                </button>
+              )}
+            </div>
+
+            {err && <div className="ag-error">{err}</div>}
+            {notice && <div className="ag-notice-ok">{notice}</div>}
+          </div>
+        ) : (
+          <>
+            <form className="ag-stack" style={{ marginTop: 14 }} onSubmit={handleSaveProfile}>
           <div>
             <label className="ag-label" htmlFor="agProfEmail">Email (Permanent)</label>
             <input id="agProfEmail" value={user.email} disabled readOnly className="ag-input-readonly" />
@@ -819,6 +960,122 @@ export function AuctionProfileModal({
             <div><span>Biggest Buy</span><strong>{stats.highestBuyPrice ? `₹${Number(stats.highestBuyPrice).toLocaleString('en-IN')}` : '-'}</strong></div>
             <div><span>Fav Captain</span><strong>{stats.favoriteCaptain || '-'}</strong></div>
           </div>
+        </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function AuctionStoreModal({
+  user,
+  authToken,
+  onClose,
+  onUserUpdated,
+  onOpenItems
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+
+  if (!user) return null;
+  const coins = Number(user.coins || 0);
+  const ownedItems = Array.isArray(user.ownedItems) ? user.ownedItems : ['default'];
+  const ownsThor = ownedItems.includes('thor_mallet');
+  const price = 500;
+  const canAfford = coins >= price;
+
+  async function handleBuy(itemId) {
+    setErr('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auction/store/buy', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        credentials: 'include',
+        body: JSON.stringify({ itemId })
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Purchase failed.' }));
+      if (!data.ok) {
+        setErr(data.error || 'Could not complete purchase.');
+        return;
+      }
+      onUserUpdated?.(data.user, null);
+      setNotice("Purchased & equipped Thor's Thunder Mallet! Switch anytime in Profile -> Items.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ag-modal-bg" style={{ zIndex: 112 }} onClick={onClose}>
+      <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="ag-tag ag-tag-cyan">AUCTION STORE</div>
+            <span className="ag-coin-pill">🪙 {coins} Coins</span>
+          </div>
+          <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close store">✕</button>
+        </div>
+
+        <div className="ag-stack">
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 14,
+              background: 'linear-gradient(135deg, rgba(15,23,42,0.9), rgba(29,78,216,0.28))',
+              border: '1px solid rgba(56,189,248,0.4)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <ThorMalletIcon size={58} />
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#7dd3fc' }}>
+                    ⚡ Thor&apos;s Thunder Mallet
+                  </div>
+                  <div className="ag-muted-xs" style={{ marginTop: 3, maxWidth: 320 }}>
+                    Replaces the gavel with Mjolnir! Sparks on 1-2-3 strikes, plus helicopter spin &amp; 1s full-screen dark-blue thunder on big buys (visible to everyone in the room).
+                  </div>
+                </div>
+              </div>
+              {ownsThor ? (
+                <button type="button" className="ag-btn ag-btn-cyan" onClick={() => onOpenItems?.()}>
+                  Owned · Equip in Items
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ag-btn ag-btn-gold"
+                  disabled={busy || !canAfford}
+                  onClick={() => handleBuy('thor_mallet')}
+                >
+                  {busy ? 'Buying...' : canAfford ? `Buy · ${price} Coins` : `Need ${price} Coins`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 12,
+              background: 'rgba(15,23,42,0.5)',
+              border: '1px dashed rgba(148,163,184,0.28)',
+              color: '#94a3b8',
+              fontSize: '0.82rem'
+            }}
+          >
+            More Store items (table themes, celebration effects &amp; badges) coming soon!
+          </div>
+
+          {err && <div className="ag-error">{err}</div>}
+          {notice && <div className="ag-notice-ok">{notice}</div>}
         </div>
       </div>
     </div>

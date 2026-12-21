@@ -9,6 +9,29 @@ export const TOURNAMENT_CHAMPION_COINS = 10;
 export const ORANGE_CAP_COINS = 5;
 export const PURPLE_CAP_COINS = 5;
 export const POTT_COINS = 5;
+export const STORE_ITEMS = [
+  {
+    id: 'thor_mallet',
+    name: "Thor's Thunder Mallet",
+    category: 'mallet',
+    price: 500,
+    description: 'Mjolnir 3-hit Uru hammer strike with sparks, plus a fast spin & 1s full-screen dark-blue thunder on big buys.'
+  }
+];
+
+export function resolveOwnedItems(user) {
+  const owned = new Set(Array.isArray(user?.ownedItems) ? user.ownedItems : []);
+  owned.add('default');
+  if (normalizeEmail(user?.email) === normalizeEmail(ADMIN_APPROVAL_EMAIL)) {
+    owned.add('thor_mallet');
+  }
+  return Array.from(owned);
+}
+
+export function resolveEquippedMallet(user, ownedItems = resolveOwnedItems(user)) {
+  const eq = String(user?.equippedMallet || 'default');
+  return eq === 'thor_mallet' && ownedItems.includes('thor_mallet') ? 'thor_mallet' : 'default';
+}
 
 const USERS_NODE = 'auction_users';
 const AVATARS_NODE = 'auction_avatars';
@@ -153,6 +176,8 @@ export function buildPublicUser(user) {
     }
   }
   const badge = resolveAuctioneerBadge(stats);
+  const ownedItems = resolveOwnedItems(user);
+  const equippedMallet = resolveEquippedMallet(user, ownedItems);
   return {
     emailKey: user.emailKey,
     email: user.email,
@@ -161,6 +186,8 @@ export function buildPublicUser(user) {
     teamName: user.teamName,
     status: user.status,
     coins: Number(user.coins || 0),
+    ownedItems,
+    equippedMallet,
     sessionSig: user.activeSessionId ? String(user.activeSessionId).slice(-10) : null,
     hasAvatar: Boolean(user.avatarUpdatedAt),
     avatarVersion: user.avatarUpdatedAt || 0,
@@ -979,6 +1006,49 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     return summaryByEmailKey;
   }
 
+  async function buyStoreItem({ emailKey, itemId }) {
+    const item = STORE_ITEMS.find((it) => it.id === itemId);
+    if (!item) return { error: 'Store item not found.' };
+
+    const out = await runUserTx(emailKey, (user) => {
+      const owned = resolveOwnedItems(user);
+      if (owned.includes(item.id)) {
+        return { error: `You already own ${item.name}. Equip it in Profile -> Items!` };
+      }
+      const balance = Number(user.coins || 0);
+      if (balance < item.price) {
+        return {
+          error: `You need ${item.price} coins to buy ${item.name} (you currently have ${balance} coins).`,
+          needsCoins: true
+        };
+      }
+      user.coins = balance - item.price;
+      user.ownedItems = Array.from(new Set([...owned, item.id]));
+      if (item.category === 'mallet') user.equippedMallet = item.id;
+      user.updatedAt = Date.now();
+    });
+    if (out.error) return out;
+    return { ok: true, item, user: buildPublicUser(out.user) };
+  }
+
+  async function equipItem({ emailKey, itemId }) {
+    const cleanId = String(itemId || 'default').trim();
+    if (cleanId !== 'default' && !STORE_ITEMS.some((it) => it.id === cleanId)) {
+      return { error: 'Unknown item.' };
+    }
+
+    const out = await runUserTx(emailKey, (user) => {
+      const owned = resolveOwnedItems(user);
+      if (!owned.includes(cleanId)) {
+        return { error: 'You do not own this item yet. Unlock it in the Store first!' };
+      }
+      user.equippedMallet = cleanId;
+      user.updatedAt = Date.now();
+    });
+    if (out.error) return out;
+    return { ok: true, equippedMallet: cleanId, user: buildPublicUser(out.user) };
+  }
+
   return {
     registerStart,
     verifyOtp,
@@ -993,6 +1063,8 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     updateProfile,
     saveAvatar,
     getAvatar,
+    buyStoreItem,
+    equipItem,
     recordRoomOutcome
   };
 }

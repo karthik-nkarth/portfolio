@@ -8,8 +8,10 @@ import {
   AuctionAuthView,
   AuctionProfileModal,
   AuctionProfilePill,
-  AuctionRankBadge
+  AuctionRankBadge,
+  AuctionStoreModal
 } from '../components/AuctionAccountUI';
+import { ThorMalletSold } from '../components/ThorMallet';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
 import './AuctionGame.css';
 
@@ -741,6 +743,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   const [authUser, setAuthUser] = useState(() => savedAuthInit.user);
   const [resetToken, setResetToken] = useState(() => initialBridge?.resetToken ?? getResetTokenFromUrl());
   const [showProfileModal, setShowProfileModal] = useState(() => Boolean(initialBridge?.showProfileModal));
+  const [showStoreModal, setShowStoreModal] = useState(false);
   const [state, setState] = useState(() => initialBridge?.state ?? loadSavedSnapshot());
   const [teamId, setTeamId] = useState(() => initialBridge?.teamId ?? (localStorage.getItem('ipl_team_id') || sessionStorage.getItem('ipl_team_id') || null));
   const [roomId, setRoomId] = useState(() => initialBridge?.roomId ?? (localStorage.getItem('ipl_room_id') || sessionStorage.getItem('ipl_room_id') || null));
@@ -1503,7 +1506,8 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
       if (next.lastLotOutcome) {
         const lockKey = `${next.round}-${next.lotNumber}-${next.lastLotOutcome.status}`;
         if (malletLockRef.current.key !== lockKey) {
-          const animMs = next.lastLotOutcome.status === 'SOLD' ? 2100 : 950;
+          const isThorBig = next.lastLotOutcome.status === 'SOLD' && next.lastLotOutcome.winnerMallet === 'thor_mallet';
+          const animMs = next.lastLotOutcome.status === 'SOLD' ? (isThorBig ? 2850 : 2100) : 950;
           malletLockRef.current = { key: lockKey, minUntil: recvNow + animMs };
         }
       }
@@ -2260,7 +2264,9 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
         const out = state.lastLotOutcome;
         if (out.status === 'SOLD') {
           const isBigSale = out.player?.era === 'Legend' || (out.player?.basePrice || 0) >= 2000 || (out.price || 0) >= 3500;
-          playSoldSequence(isBigSale);
+          if (out.winnerMallet !== 'thor_mallet') {
+            playSoldSequence(isBigSale);
+          }
           if (isBigSale) {
             setTimeout(() => {
               if (stateRef.current?.phase === 'LOT_RESULT') launchConfetti(85);
@@ -2553,7 +2559,15 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
     return (
       <div className="ag-root">
         <div className="ag-landing">
-          <div className="ag-landing-topbar">
+          <div className="ag-landing-topbar" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="ag-btn ag-btn-cyan"
+              style={{ padding: '7px 14px', fontSize: '0.82rem' }}
+              onClick={() => setShowStoreModal(true)}
+            >
+              🛒 Store
+            </button>
             <AuctionProfilePill user={authUser} onOpen={() => setShowProfileModal(true)} />
           </div>
 
@@ -2642,6 +2656,16 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
             onClose={() => setShowProfileModal(false)}
             onUserUpdated={handleAuthSuccess}
             onLogout={handleLogout}
+            onOpenStore={() => { setShowProfileModal(false); setShowStoreModal(true); }}
+          />
+        )}
+        {showStoreModal && (
+          <AuctionStoreModal
+            user={authUser}
+            authToken={authToken}
+            onClose={() => setShowStoreModal(false)}
+            onUserUpdated={handleAuthSuccess}
+            onOpenItems={() => { setShowStoreModal(false); setShowProfileModal(true); }}
           />
         )}
       </div>
@@ -3081,7 +3105,11 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                 )}
                 {!isPaused && lotOutcome && (
                   <div key={`outcome-${state.round}-${state.lotNumber}-${lotOutcome.status}`} className={`ag-overlay ${isBigLotSale ? 'is-mega-sold' : ''}`}>
-                    {lotOutcome.status === 'SOLD' && <WoodMalletSvg />}
+                    {lotOutcome.status === 'SOLD' && (
+                      lotOutcome.winnerMallet === 'thor_mallet'
+                        ? <ThorMalletSold isSuper={isBigLotSale} />
+                        : <WoodMalletSvg />
+                    )}
                     <div className={`ag-stamp ${lotOutcome.status === 'SOLD' ? 'sold' : 'unsold'}`}>
                       {lotOutcome.status === 'SOLD' ? 'SOLD!' : 'UNSOLD'}
                     </div>
@@ -4072,6 +4100,16 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
           onClose={() => setShowProfileModal(false)}
           onUserUpdated={handleAuthSuccess}
           onLogout={handleLogout}
+          onOpenStore={() => { setShowProfileModal(false); setShowStoreModal(true); }}
+        />
+      )}
+      {showStoreModal && (
+        <AuctionStoreModal
+          user={authUser}
+          authToken={authToken}
+          onClose={() => setShowStoreModal(false)}
+          onUserUpdated={handleAuthSuccess}
+          onOpenItems={() => { setShowStoreModal(false); setShowProfileModal(true); }}
         />
       )}
     </div>
