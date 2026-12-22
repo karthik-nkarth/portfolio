@@ -14,7 +14,7 @@ export const STORE_ITEMS = [
     id: 'thor_mallet',
     name: "Thor's Thunder Mallet",
     category: 'mallet',
-    price: 500,
+    price: 250,
     description: 'Mjolnir 3-hit Uru hammer strike with sparks, plus a fast spin & 1s full-screen dark-blue thunder on big buys.'
   }
 ];

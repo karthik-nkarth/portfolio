@@ -1038,7 +1038,7 @@ export function AuctionStoreModal({
   const isAdminOwner = String(user.email || '').trim().toLowerCase() === 'karthik.hamsanarayanan@gmail.com';
   const ownedItems = Array.isArray(user.ownedItems) ? user.ownedItems : ['default'];
   const ownsThor = isAdminOwner || ownedItems.includes('thor_mallet');
-  const price = 500;
+  const price = 250;
   const canAfford = coins >= price;
 
   async function handleBuy(itemId) {
