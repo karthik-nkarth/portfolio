@@ -158,7 +158,18 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
               <div className="ag-pod-name">
                 {t.name}{isMe ? ' ★' : ''}
               </div>
-              {isSkip ? (
+              {t.squadCount >= 12 ? (
+                <span
+                  className="ag-pod-skip-pill"
+                  style={{
+                    background: 'rgba(16, 185, 129, 0.2)',
+                    borderColor: 'rgba(52, 211, 153, 0.55)',
+                    color: '#6ee7b7'
+                  }}
+                >
+                  SQUAD FULL
+                </span>
+              ) : isSkip ? (
                 <span className="ag-pod-skip-pill">{isOverseasLot && t.overseasCount >= 4 ? 'OS FULL' : 'SKIP'}</span>
               ) : (
                 <span className="ag-pod-cnt">{t.squadCount}/12</span>
@@ -281,7 +292,18 @@ export const MobileTeamsBench = memo(function MobileTeamsBench({
                   </span>
                 ) : null}
                 {isLead && <span className="ag-mob-seat-lead-tag">HIGHEST</span>}
-                {isSkip && (
+                {t.squadCount >= 12 ? (
+                  <span
+                    className="ag-mob-seat-skip"
+                    style={{
+                      background: 'rgba(16, 185, 129, 0.2)',
+                      borderColor: 'rgba(52, 211, 153, 0.55)',
+                      color: '#6ee7b7'
+                    }}
+                  >
+                    SQUAD FULL
+                  </span>
+                ) : isSkip && (
                   <span className="ag-mob-seat-skip">{isOverseasLot && t.overseasCount >= 4 ? 'OS FULL' : 'SKIP'}</span>
                 )}
               </div>
