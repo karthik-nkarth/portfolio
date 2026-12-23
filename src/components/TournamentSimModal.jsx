@@ -228,16 +228,20 @@ export default function TournamentSimModal({
                               className={`${row.qualified ? 'is-qual' : ''} ${isMe ? 'is-me' : ''}`}
                             >
                               <td className="ag-pt-pos">
-                                <span>{row.pos}</span>
-                                {row.qualified && <span className="ag-pt-q">Q</span>}
+                                <div className="ag-pt-pos-inner">
+                                  <span>{row.pos}</span>
+                                  {row.qualified && <span className="ag-pt-q">Q</span>}
+                                </div>
                               </td>
                               <td className="ag-pt-team">
-                                <span className="ag-pt-dot" style={{ background: row.color }} />
-                                <span className="ag-pt-name">
-                                  {row.teamName}
-                                  {isChamp ? ' 🏆' : ''}
-                                  {isMe ? ' ★' : ''}
-                                </span>
+                                <div className="ag-pt-team-inner">
+                                  <span className="ag-pt-dot" style={{ background: row.color }} />
+                                  <span className="ag-pt-name">
+                                    {row.teamName}
+                                    {isChamp ? ' 🏆' : ''}
+                                    {isMe ? ' ★' : ''}
+                                  </span>
+                                </div>
                               </td>
                               <td>{row.played}</td>
                               <td>{row.wins}</td>

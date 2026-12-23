@@ -1849,10 +1849,13 @@
   background: rgba(251, 191, 36, 0.1);
 }
 .ag-pt-pos {
-  display: flex;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.ag-pt-pos-inner {
+  display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-weight: 800;
 }
 .ag-pt-q {
   padding: 1px 5px;
@@ -1864,10 +1867,12 @@
   border: 1px solid rgba(16, 185, 129, 0.45);
 }
 .ag-pt-team {
-  display: flex;
+  font-weight: 700;
+}
+.ag-pt-team-inner {
+  display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-weight: 700;
 }
 .ag-pt-dot {
   width: 9px;
