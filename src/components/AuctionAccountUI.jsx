@@ -1062,11 +1062,11 @@ export function PublicProfileModal({ team, onClose }) {
   const equippedMallet = profile?.equippedMallet || team.equippedMallet || 'default';
 
   return (
-    <div className="ag-modal-backdrop" onClick={onClose}>
-      <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="ag-modal-head">
+    <div className="ag-modal-bg" style={{ zIndex: 110 }} onClick={onClose}>
+      <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 10 }}>
           <div className="ag-tag">MANAGER PROFILE</div>
-          <button type="button" className="ag-icon-close" onClick={onClose} aria-label="Close">✕</button>
+          <button type="button" className="ag-icon-btn" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
         <div className="ag-profile-hero">
