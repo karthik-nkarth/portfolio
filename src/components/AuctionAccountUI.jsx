@@ -1018,6 +1018,125 @@ export function AuctionProfileModal({
   );
 }
 
+export function PublicProfileModal({ team, onClose }) {
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(Boolean(team?.accountEmailKey));
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const key = team?.accountEmailKey;
+    if (!key) {
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setErr('');
+    fetch(`/api/auction/profile/public/${encodeURIComponent(key)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return;
+        if (data?.ok && data.profile) setProfile(data.profile);
+        else setErr(data?.error || 'Could not load player profile.');
+      })
+      .catch(() => {
+        if (active) setErr('Could not load player profile.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [team?.accountEmailKey]);
+
+  if (!team) return null;
+
+  const displayName = profile?.teamName || team.name || 'Manager';
+  const fullName = [profile?.firstName, profile?.lastName].filter(Boolean).join(' ').trim();
+  const badge = profile?.badge || team.badge || null;
+  const stats = profile?.stats || {};
+  const gamesPlayed = Number(stats.gamesPlayed || 0);
+  const avatarSrc = team.avatarUrl || (profile?.hasAvatar && profile?.emailKey
+    ? `/api/auction/avatar/${encodeURIComponent(profile.emailKey)}${profile.avatarVersion ? `?v=${profile.avatarVersion}` : ''}`
+    : null);
+  const equippedMallet = profile?.equippedMallet || team.equippedMallet || 'default';
+
+  return (
+    <div className="ag-modal-backdrop" onClick={onClose}>
+      <div className="ag-card ag-profile-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="ag-modal-head">
+          <div className="ag-tag">MANAGER PROFILE</div>
+          <button type="button" className="ag-icon-close" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <div className="ag-profile-hero">
+          <div className="ag-profile-avatar-wrap" style={{ cursor: 'default' }}>
+            {avatarSrc ? (
+              <img src={avatarSrc} alt={displayName} className="ag-profile-avatar-img" />
+            ) : (
+              <div className="ag-profile-avatar-fallback" style={{ background: team.theme?.color || '#38bdf8', color: '#090d16' }}>
+                {displayName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+          </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '1.1rem', color: '#f8fafc' }}>{displayName}</strong>
+              {badge && <AuctionRankBadge badge={badge} />}
+            </div>
+            {fullName && (
+              <div className="ag-muted-xs" style={{ marginTop: 2 }}>{fullName}</div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+              <span className="ag-muted-xs">{team.isHost ? 'Room Admin' : 'Manager'}</span>
+              {equippedMallet === 'thor_mallet' && (
+                <span className="ag-badge-pill" style={{ background: 'rgba(56, 189, 248, 0.16)', borderColor: 'rgba(56, 189, 248, 0.45)', color: '#7dd3fc', fontSize: '0.68rem', padding: '2px 8px', borderRadius: 999, border: '1px solid' }}>
+                  ⚡ Thor&apos;s Mallet
+                </span>
+              )}
+              {!badge && (
+                <span className="ag-muted-xs">Badge unlocks after 10 games ({gamesPlayed}/10)</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="ag-muted-xs" style={{ padding: '18px 0', textAlign: 'center' }}>
+            Loading career auction stats...
+          </div>
+        ) : err ? (
+          <div className="ag-muted-xs" style={{ padding: '14px 0', textAlign: 'center', color: '#fca5a5' }}>
+            {err}
+          </div>
+        ) : !team.accountEmailKey ? (
+          <div className="ag-muted-xs" style={{ padding: '14px 0', textAlign: 'center' }}>
+            Guest manager - no career stats linked.
+          </div>
+        ) : (
+          <div className="ag-stats-mini-box" style={{ marginTop: 12 }}>
+            <div className="ag-stats-mini-title">Career Auction Stats</div>
+            <div className="ag-stats-mini-grid">
+              <div><span>Games</span><strong>{gamesPlayed}</strong></div>
+              <div><span>Wins</span><strong style={{ color: '#4ade80' }}>{stats.wins || 0}</strong></div>
+              <div><span>Losses</span><strong style={{ color: '#f87171' }}>{stats.losses || 0}</strong></div>
+              <div><span>Quits</span><strong>{stats.quits || 0}</strong></div>
+              <div><span>Win %</span><strong style={{ color: '#fbbf24' }}>{stats.winPct || 0}%</strong></div>
+              <div><span>Top 3 Finishes</span><strong>{(stats.wins || 0) + (stats.podium2 || 0) + (stats.podium3 || 0)}</strong></div>
+              <div><span>Best Score</span><strong>{stats.bestScore || 0}</strong></div>
+              <div><span>Avg Score</span><strong>{stats.avgScore || 0}</strong></div>
+              <div><span>Win Streak</span><strong>{stats.curWinStreak || 0} (Best {stats.bestWinStreak || 0})</strong></div>
+              <div><span>Coins Earned</span><strong>{stats.totalCoinsEarned || 0}</strong></div>
+              <div><span>Biggest Buy</span><strong>{stats.highestBuyPrice ? `₹${Number(stats.highestBuyPrice).toLocaleString('en-IN')}` : '-'}</strong></div>
+              <div><span>Fav Captain</span><strong>{stats.favoriteCaptain || '-'}</strong></div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function AuctionStoreModal({
   user,
   authToken,

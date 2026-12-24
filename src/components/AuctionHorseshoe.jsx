@@ -17,7 +17,8 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
   selectedTeamId,
   isOverseasLot,
   totalActiveCount,
-  onSelectTeam
+  onSelectTeam,
+  onViewProfile
 }) {
   if (!teams || teams.length === 0) return null;
 
@@ -45,12 +46,19 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
                 ⚠ Old ver
               </span>
             )}
-            {/* Executive chair + seated person wearing a regular team-colored baseball cap */}
-            <svg
-              viewBox="0 -8 76 82"
-              className={`ag-pod-chair is-${side} ${isSkip ? 'is-skip' : ''} ${isLead ? 'is-lead' : ''}`}
-              aria-hidden="true"
+            {/* Executive chair + seated person (clickable to view player profile) */}
+            <button
+              type="button"
+              className={`ag-pod-chair-btn is-${side} ${isSkip ? 'is-skip' : ''} ${isLead ? 'is-lead' : ''}`}
+              onClick={() => onViewProfile?.(t)}
+              title={`View ${t.name}'s Profile`}
+              aria-label={`View ${t.name}'s Profile`}
             >
+              <svg
+                viewBox="0 -8 76 82"
+                className={`ag-pod-chair is-${side} ${isSkip ? 'is-skip' : ''} ${isLead ? 'is-lead' : ''}`}
+                aria-hidden="true"
+              >
               <g transform={side === 'right' ? 'translate(76, 0) scale(-1, 1)' : undefined}>
                 {/* Swivel chair frame */}
                 <rect x="6" y="24" width="12" height="38" rx="6" fill="#182238" stroke="#334155" strokeWidth="1.5" />
@@ -133,6 +141,7 @@ export const RoundTablePodsColumn = memo(function RoundTablePodsColumn({
                 <circle cx="26.5" cy="22.1" r="1.4" fill="#f8fafc" fillOpacity="0.85" />
               </g>
             </svg>
+            </button>
 
             {/* Small individual round circular table */}
             <button

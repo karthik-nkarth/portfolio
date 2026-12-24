@@ -928,6 +928,28 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     return rec?.dataUri || null;
   }
 
+  async function getPublicProfile(emailKey) {
+    const cleanKey = String(emailKey || '').trim();
+    if (!cleanKey) return { ok: false, error: 'Invalid player key.' };
+    const user = await readNode(USERS_NODE, memoryUsers, cleanKey);
+    if (!user) return { ok: false, error: 'Profile not found.' };
+    const pub = buildPublicUser(user);
+    return {
+      ok: true,
+      profile: {
+        emailKey: pub.emailKey,
+        firstName: pub.firstName || '',
+        lastName: pub.lastName || '',
+        teamName: pub.teamName || '',
+        hasAvatar: Boolean(pub.hasAvatar),
+        avatarVersion: pub.avatarVersion || 0,
+        equippedMallet: pub.equippedMallet || 'default',
+        badge: pub.badge || null,
+        stats: pub.stats || {}
+      }
+    };
+  }
+
   // Record completed match stats & coin rewards once per room (never double-counted)
   async function recordRoomOutcome({ roomTeams = [], standings = [], season = null }) {
     const teamCount = roomTeams.length;
@@ -1065,6 +1087,7 @@ export function createAccountService(getRtdb = () => null, { getTransporter = ()
     updateProfile,
     saveAvatar,
     getAvatar,
+    getPublicProfile,
     buyStoreItem,
     equipItem,
     recordRoomOutcome

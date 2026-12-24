@@ -310,13 +310,35 @@
   flex-direction: row-reverse;
 }
 
+.ag-pod-chair-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 3;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.ag-pod-chair-btn.is-left { margin-right: -13px; }
+.ag-pod-chair-btn.is-right { margin-left: -13px; }
+.ag-pod-chair-btn:hover {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.55));
+}
+.ag-pod-chair-btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
 .ag-pod-chair {
+  display: block;
   width: clamp(50px, 6.2dvh, 66px);
   height: clamp(54px, 6.7dvh, 72px);
   flex-shrink: 0;
   overflow: visible;
-  position: relative;
-  z-index: 3;
   pointer-events: none;
   transition: opacity 0.2s ease;
 }
@@ -324,9 +346,16 @@
   width: clamp(42px, 5.2dvh, 54px);
   height: clamp(46px, 5.6dvh, 58px);
 }
-.ag-pod-chair.is-left { margin-right: -13px; }
-.ag-pod-chair.is-right { margin-left: -13px; }
 .ag-pod-chair.is-skip { opacity: 0.42; }
+
+.ag-slot.is-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+.ag-slot.is-clickable:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(30, 41, 59, 0.72);
+}
 
 @keyframes agPersonRaisePaddle {
   0% { transform: rotate(28deg) scale(0.92); }

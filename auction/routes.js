@@ -281,6 +281,16 @@ export function createAuctionRouter(getRtdb = () => null, { getTransporter = () 
     }
   });
 
+  router.get('/profile/public/:emailKey', async (req, res) => {
+    try {
+      const out = await accounts.getPublicProfile(req.params.emailKey);
+      if (!out.ok) return res.status(404).json(out);
+      res.json(out);
+    } catch {
+      res.status(500).json({ ok: false, error: 'Failed to load profile.' });
+    }
+  });
+
   router.get('/avatar/:emailKey', async (req, res) => {
     try {
       const dataUri = await accounts.getAvatar(req.params.emailKey);

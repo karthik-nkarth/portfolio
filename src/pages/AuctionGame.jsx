@@ -9,7 +9,8 @@ import {
   AuctionProfileModal,
   AuctionProfilePill,
   AuctionRankBadge,
-  AuctionStoreModal
+  AuctionStoreModal,
+  PublicProfileModal
 } from '../components/AuctionAccountUI';
 import { ThorMalletSold } from '../components/ThorMallet';
 import { subscribeLivePulse } from '../lib/firebaseAuction';
@@ -760,6 +761,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
   const [bidErr, setBidErr] = useState('');
   const [roleErr, setRoleErr] = useState('');
   const [modalTeamId, setModalTeamId] = useState(() => initialBridge?.modalTeamId ?? null);
+  const [profileModalTeam, setProfileModalTeam] = useState(null);
   const [inspectedPlayer, setInspectedPlayer] = useState(null);
   const [inspectedMetric, setInspectedMetric] = useState(null);
   const [pingMs, setPingMs] = useState(() => initialBridge?.rttMs || null);
@@ -2883,7 +2885,20 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                   );
                 }
                 return (
-                  <div key={t.id} className="ag-slot">
+                  <div
+                    key={t.id}
+                    className="ag-slot is-clickable"
+                    role="button"
+                    tabIndex={0}
+                    title={`View ${t.name}'s Profile`}
+                    onClick={() => setProfileModalTeam(t)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setProfileModalTeam(t);
+                      }
+                    }}
+                  >
                     {t.avatarUrl ? (
                       <span className="ag-avatar-circle" style={{ width: 34, height: 34 }}>
                         <img src={t.avatarUrl} alt={t.name} />
@@ -2902,7 +2917,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                     </div>
                     {me?.isHost && !t.isHost && (
                       kickArmedTeamId === t.id ? (
-                        <span className="ag-kick-confirm-row">
+                        <span className="ag-kick-confirm-row" onClick={(e) => e.stopPropagation()}>
                           <button type="button" className="ag-btn ag-kick-btn is-armed" onClick={() => handleKickPlayer(t.id)}>
                             Confirm
                           </button>
@@ -2911,7 +2926,12 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                           </button>
                         </span>
                       ) : (
-                        <button type="button" className="ag-btn ag-kick-btn" onClick={() => setKickArmedTeamId(t.id)} title="Remove player from lobby">
+                        <button
+                          type="button"
+                          className="ag-btn ag-kick-btn"
+                          onClick={(e) => { e.stopPropagation(); setKickArmedTeamId(t.id); }}
+                          title="Remove player from lobby"
+                        >
                           Kick
                         </button>
                       )
@@ -3080,6 +3100,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                     isOverseasLot={Boolean(p.isOverseas)}
                     totalActiveCount={activePods.length}
                     onSelectTeam={toggleTeam}
+                    onViewProfile={setProfileModalTeam}
                   />
                 )}
 
@@ -3371,6 +3392,7 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
                     isOverseasLot={Boolean(p.isOverseas)}
                     totalActiveCount={activePods.length}
                     onSelectTeam={toggleTeam}
+                    onViewProfile={setProfileModalTeam}
                   />
                 )}
               </div>
@@ -3971,6 +3993,13 @@ function AuctionGameInner({ initialBridge = null, readBridgeRef = null, onServer
             />
           </div>
         </div>
+      )}
+
+      {profileModalTeam && (
+        <PublicProfileModal
+          team={profileModalTeam}
+          onClose={() => setProfileModalTeam(null)}
+        />
       )}
 
       {inspectedMetric && (
